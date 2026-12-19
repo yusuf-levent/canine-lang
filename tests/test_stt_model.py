@@ -6,7 +6,7 @@ import torch
 
 from canine_lang.audio_utils import save_audio
 from canine_lang.config import get_stt_config
-from canine_lang.models.stt_model import CanineSTTModel, compute_uer, decode_ctc_greedy
+from canine_lang.models.stt_model import CanineSTTModel, WeightedLayerPool, compute_uer, decode_ctc_greedy
 from canine_lang.training.train_stt import train_stt
 
 
@@ -103,3 +103,12 @@ def test_stt_train_and_resume_smoke(tmp_path: Path):
     ckpt = torch.load(out_dir / "latest.pt", weights_only=False)
     assert ckpt["epoch"] == 2
     assert res2["best_score"] >= 0.0
+
+
+def test_weighted_layer_pool_handles_fewer_hidden_states():
+    pool = WeightedLayerPool(num_layers=13)
+    # Simulate a dropped layer (12 instead of 13)
+    states = [torch.randn(2, 10, 16) for _ in range(12)]
+    out = pool(states)
+    assert out.shape == (2, 10, 16)
+    assert torch.isfinite(out).all()

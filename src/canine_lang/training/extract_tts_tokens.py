@@ -88,7 +88,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     codec = CanineCodec(model_name=args.model_name, bandwidth=args.bandwidth, device=device)
 
-    df = pd.read_csv(args.manifest)
+    df = pd.read_csv(args.manifest, low_memory=False)
     for split in ("train", "val"):
         split_df = df[df["split"] == split].reset_index(drop=True)
         limit = args.max_train if split == "train" else args.max_val

@@ -120,7 +120,7 @@ def train_stt(
     device = torch.device("cuda" if torch.cuda.is_available() and cfg.profile != "smoke" else "cpu")
     amp_dtype = _get_amp_dtype(cfg.precision, device)
 
-    df = pd.read_csv(manifest_path)
+    df = pd.read_csv(manifest_path, low_memory=False)
     train_df = df[df["split"] == "train"].reset_index(drop=True)
     val_df = df[df["split"] == "val"].reset_index(drop=True)
     if val_df.empty:

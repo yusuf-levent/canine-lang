@@ -144,7 +144,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     stt_model = load_stt_from_checkpoint(args.stt_ckpt, device=device)
-    df = pd.read_csv(args.manifest)
+    df = pd.read_csv(args.manifest, low_memory=False)
 
     eval_report: Dict[str, object] = {}
     for split in ("val", "test"):

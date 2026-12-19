@@ -29,7 +29,8 @@ class WeightedLayerPool(nn.Module):
         self.weights = nn.Parameter(torch.zeros(num_layers))
 
     def forward(self, hidden_states: Sequence[torch.Tensor]) -> torch.Tensor:
-        norm_w = torch.softmax(self.weights, dim=0)
+        w = self.weights[: len(hidden_states)]
+        norm_w = torch.softmax(w, dim=0)
         stacked = torch.stack(list(hidden_states), dim=0)  # (L, B, T, D)
         return (norm_w.view(-1, 1, 1, 1) * stacked).sum(dim=0)
 
@@ -126,6 +127,8 @@ class CanineSTTModel(nn.Module):
             from transformers import WavLMModel
 
             self.backbone = WavLMModel.from_pretrained(backbone_name)
+            # Prevent WavLM layerdrop from dropping hidden states during training
+            self.backbone.config.layerdrop = 0.0
             self.hidden_size = int(self.backbone.config.hidden_size)
             num_states = int(self.backbone.config.num_hidden_layers) + 1
             self._configure_backbone_freezing(unfreeze_top_k_layers)

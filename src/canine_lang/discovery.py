@@ -77,7 +77,7 @@ def run_discovery(
     out.mkdir(parents=True, exist_ok=True)
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    df = pd.read_csv(manifest_path)
+    df = pd.read_csv(manifest_path, low_memory=False)
     if len(df) > max_samples:
         df = df.sample(n=max_samples, random_state=seed).reset_index(drop=True)
 
