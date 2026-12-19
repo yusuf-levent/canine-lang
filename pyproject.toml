@@ -29,10 +29,13 @@ dev = ["pytest>=7.4"]
 
 [project.scripts]
 canine-prepare = "canine_lang.data.prepare:main"
+canine-prepare-interpet = "canine_lang.data.interpet:main"
 canine-discover = "canine_lang.discovery:main"
 canine-train-stt = "canine_lang.training.train_stt:main"
 canine-extract-tokens = "canine_lang.training.extract_tts_tokens:main"
 canine-train-tts = "canine_lang.training.train_tts:main"
+canine-extract-mm = "canine_lang.training.extract_mm_features:main"
+canine-train-mm = "canine_lang.training.train_multimodal:main"
 canine-eval = "canine_lang.evaluation.evaluate:main"
 canine-app = "canine_lang.app:main"
 

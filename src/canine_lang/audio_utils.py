@@ -7,6 +7,8 @@ to `scipy.io.wavfile` so local environments work without extra binary dependenci
 from __future__ import annotations
 
 import math
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Optional, Tuple, Union
 
@@ -21,6 +23,14 @@ try:
 except ImportError:
     sf = None
     _HAS_SOUNDFILE = False
+
+try:
+    import librosa  # type: ignore
+
+    _HAS_LIBROSA = True
+except ImportError:
+    librosa = None
+    _HAS_LIBROSA = False
 
 
 def _to_float32_mono(data: np.ndarray) -> np.ndarray:
@@ -50,14 +60,59 @@ def resample_audio(waveform: np.ndarray, orig_sr: int, target_sr: int) -> np.nda
     return np.clip(resampled, -1.0, 1.0).astype(np.float32, copy=False)
 
 
+def _read_audio_ffmpeg(path: str, target_sr: int = 16000) -> Tuple[np.ndarray, int]:
+    """Decode arbitrary audio formats (e.g., .mp3) via ffmpeg into mono float32."""
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError(f"ffmpeg not available to decode {path}")
+    cmd = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        path,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(target_sr),
+        "-f",
+        "f32le",
+        "-",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if res.returncode != 0 or not res.stdout:
+        raise RuntimeError(f"ffmpeg failed decoding {path}: {res.stderr.decode('utf-8', errors='replace')[:200]}")
+    arr = np.frombuffer(res.stdout, dtype=np.float32).copy()
+    return _to_float32_mono(arr), int(target_sr)
+
+
 def read_audio_raw(path: Union[str, Path]) -> Tuple[np.ndarray, int]:
-    """Read waveform as mono float32 in [-1, 1] and original sample rate."""
+    """Read waveform as mono float32 in [-1, 1] and original sample rate.
+
+    Supports WAV natively and MP3/M4A/FLAC via soundfile -> librosa -> ffmpeg fallbacks.
+    """
     p = str(path)
+    suffix = Path(p).suffix.lower()
+
     if _HAS_SOUNDFILE:
-        data, sr = sf.read(p, dtype="float32", always_2d=False)
+        try:
+            data, sr = sf.read(p, dtype="float32", always_2d=False)
+            return _to_float32_mono(data), int(sr)
+        except Exception:
+            pass
+
+    if suffix == ".wav":
+        sr, data = wavfile.read(p)
         return _to_float32_mono(data), int(sr)
-    sr, data = wavfile.read(p)
-    return _to_float32_mono(data), int(sr)
+
+    if _HAS_LIBROSA:
+        try:
+            data, sr = librosa.load(p, sr=None, mono=True)
+            return _to_float32_mono(data), int(sr)
+        except Exception:
+            pass
+
+    return _read_audio_ffmpeg(p, target_sr=16000)
 
 
 def get_audio_duration(path: Union[str, Path]) -> float:
@@ -65,12 +120,18 @@ def get_audio_duration(path: Union[str, Path]) -> float:
     p = str(path)
     try:
         if _HAS_SOUNDFILE:
-            info = sf.info(p)
-            return float(info.duration)
-        sr, data = wavfile.read(p)
-        if sr <= 0:
-            return 0.0
-        return float(data.shape[0]) / float(sr)
+            try:
+                info = sf.info(p)
+                return float(info.duration)
+            except Exception:
+                pass
+        if Path(p).suffix.lower() == ".wav":
+            sr, data = wavfile.read(p)
+            if sr <= 0:
+                return 0.0
+            return float(data.shape[0]) / float(sr)
+        wav, sr = read_audio_raw(p)
+        return float(wav.shape[0]) / float(sr) if sr > 0 else 0.0
     except Exception:
         return 0.0
 

@@ -102,6 +102,62 @@ class DiscoveryConfig:
     seed: int = 42
 
 
+@dataclass
+class MultimodalConfig:
+    profile: str = "auto"
+    clip_model_name: str = "openai/clip-vit-base-patch32"
+    vision_type: str = "clip"  # "clip" | "dummy"
+    audio_dim: int = 768
+    vision_dim: int = 512
+    motion_dim: int = 213
+    d_model: int = 256
+    n_layers: int = 2
+    n_heads: int = 8
+    dropout: float = 0.15
+    window_sec: float = 4.0
+    hop_sec: float = 2.0
+    video_fps: float = 2.0
+    motion_fps: float = 10.0
+    motion_drop_prob: float = 0.35
+    vision_drop_prob: float = 0.20
+    batch_size: int = 32
+    epochs: int = 25
+    lr: float = 3e-4
+    weight_decay: float = 0.02
+    warmup_ratio: float = 0.10
+    max_grad_norm: float = 1.0
+    precision: str = "bf16"
+    num_workers: int = 2
+    seed: int = 42
+
+    def to_dict(self) -> Dict[str, object]:
+        return asdict(self)
+
+
+def get_multimodal_config(profile: str = "auto") -> MultimodalConfig:
+    """Return MultimodalConfig tuned for the detected or requested GPU profile."""
+    p = resolve_profile(profile)
+    if p == "a100":
+        return MultimodalConfig(profile="a100", batch_size=64, epochs=30, precision="bf16", num_workers=2)
+    if p == "l4":
+        return MultimodalConfig(profile="l4", batch_size=32, epochs=25, precision="bf16", num_workers=2)
+    if p == "t4":
+        return MultimodalConfig(profile="t4", batch_size=16, epochs=25, precision="fp16", num_workers=2)
+    if p == "smoke":
+        return MultimodalConfig(
+            profile="smoke",
+            vision_type="dummy",
+            d_model=64,
+            n_layers=1,
+            n_heads=4,
+            batch_size=4,
+            epochs=2,
+            precision="fp32",
+            num_workers=0,
+        )
+    return MultimodalConfig(profile="cpu", d_model=128, n_layers=2, n_heads=4, batch_size=8, epochs=5, precision="fp32", num_workers=0)
+
+
 def detect_gpu_profile() -> str:
     """Detect optimal compute profile based on available CUDA VRAM."""
     try:

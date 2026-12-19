@@ -1,6 +1,6 @@
 # CanineLang 🐕🎙️
 
-**Çok Görevli Köpek Sesi Anlama (STT), Koşullu Nöral Codec Üretimi (TTS) ve Öz-Gözetimli Ses Keşfi (SSL Discovery)**
+**Çok Görevli Köpek Sesi Anlama (STT), Üç Modlu Görüntü + 3D İskelet + Ses Eğitimi (Tri-Modal InterPet4D), Koşullu Nöral Codec Üretimi (TTS) ve Öz-Gözetimli Ses Keşfi (SSL Discovery)**
 
 [![Open Full Pipeline in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/yusuf-levent/canine-lang/blob/main/notebooks/01_full_pipeline_colab.ipynb)
 [![Open Inference Demo in Colab](https://img.shields.io/badge/Colab-Inference%20Demo-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/yusuf-levent/canine-lang/blob/main/notebooks/02_inference_demo_colab.ipynb)
@@ -18,7 +18,7 @@ CanineLang is an end-to-end bioacoustics research and engineering pipeline desig
 | Gürültülü VLM etiketleri & CSV yazım hataları | BpAE `environement` / `environment` savunmacı okuma, büyük/küçük harf normalizasyonu ve VLM halüsinasyonlarını (`Mid-Union Sled Ha`, `garage`) `-100` maskeleme |
 | Sadece "anlama", "geri konuşma" (TTS) yok | **EnCodec 24 kHz (4 codebook, 3.0 kbps)** üzerinde **RoPE + RMSNorm + SwiGLU Delay-Pattern Decoder Transformer (CFG)** |
 | Sentetik sesin kalitesini objektif ölçme eksikliği | **TTS → STT Round-Trip Cycle Consistency** değerlendirmesi (üretilen sesi kendi STT modelimize geri dinletip doğrulama) |
-| Sadece ses — hareket/bağlam bağlantısı kopuk | `multimodal.py`: Video için `ffmpeg` + OpenCV hareket enerjisi ile ses niyetini zaman damgalı birleştirme |
+| Sadece ses — hareket/bağlam bağlantısı kopuk | **Gerçek Tri-Modal Eğitim (`InterPet4D`)**: **Ses (WavLM) + RGB Görüntü (CLIP ViT-B/32) + 3D Köpek İskeleti (SMAL)** üzerinde çift yönlü Cross-Attention + CLIP-stili simetrik InfoNCE + Modality Dropout (telefon videosunda 3D mocap olmadan da çalışır!) |
 | Colab oturum kopmaları | Atomik `latest.pt` / `best.pt` yazma + tek komutla `--resume` |
 
 ---
@@ -28,6 +28,7 @@ CanineLang is an end-to-end bioacoustics research and engineering pipeline desig
 1. **`ArlingtonCL2/Canine-Age-Transition-Vocalization-Dataset` (CATVD, ~3.8 GB)**: 79,142 Bark Unit / 55,370 Bark Sequence, 125 `dog_id`, 6 ırk, 5 yaş grubu, 15 EDBU fonetik birimi (`0..14`).
 2. **`ArlingtonCL2/Barkopedia_Dog_Act_Env` (BpAE, ~609 MB)**: 12,480 train + 500 val ses kaydı, 8 aktivite/niyet ve 7 normalize ortam etiketi.
 3. **`ArlingtonCL2/BarkopediaDogEmotionClassification_Data` (EmotionalCanines, 1,200 klip)**: Husky ve Shiba için konuşmacı-ayrık Arousal (`low`/`medium`/`high`) ve Valence (`negative`/`neutral`/`positive`).
+4. **`ohicarip/interpet4d` (InterPet4D, ~6.4 GB)**: 228 senkronize klip (13 köpek): `interpet_audio/*.mp3` + tek açı **`sync_ego_cam.mp4` RGB video** (10 gereksiz stüdyo kamerası atlanır!) + **`cleanup_smal` 3D köpek iskeleti** (213D) + `pet_npy` 20-eklem 3D poz + insan onaylı 228 İngilizce davranış açıklaması.
 
 > **Not:** `DogSpeak_Dataset` ile `CATVD` arasında bireysel köpek çakışması riski olduğundan, eğitimde çakışmasız **CATVD** tek ana fonetik kaynak olarak kullanılmıştır.
 
@@ -61,11 +62,11 @@ CanineLang is an end-to-end bioacoustics research and engineering pipeline desig
 
 ## Google Colab Pro Tahmini Eğitim Süreleri
 
-| GPU Profili | VRAM | STT Precision & Batch | STT (15 ep) | Token Çıkarma | TTS (25 ep) | Toplam |
-| --- | --- | --- | --- | --- | --- | --- |
-| **A100** | 40 GB | `bf16`, bs=32×1 | ~20–30 dk | ~6–8 dk | ~20–30 dk | **~50–70 dk** |
-| **L4** | 24 GB | `bf16`, bs=16×2 | ~40–55 dk | ~10–14 dk | ~35–50 dk | **~85–120 dk** |
-| **T4** | 16 GB | `fp16`, bs=8×4 | ~90–120 dk | ~18–25 dk | ~70–95 dk | **~3–4 saat** |
+| GPU Profili | VRAM | STT (15 ep) | Tri-Modal (InterPet4D) | Token + TTS (25 ep) | Toplam |
+| --- | --- | --- | --- | --- | --- |
+| **A100** | 40 GB | ~20–30 dk | **~10–15 dk** | ~25–35 dk | **~55–80 dk** |
+| **L4** | 24 GB | ~40–55 dk | **~15–22 dk** | ~45–60 dk | **~100–135 dk** |
+| **T4** | 16 GB | ~90–120 dk | **~25–35 dk** | ~85–115 dk | **~3.5–4.5 saat** |
 
 ---
 
@@ -91,15 +92,20 @@ canine-discover --manifest ./data/manifest.csv --out-dir ./runs/discovery
 # 3. Çok görevli STT eğitimi
 canine-train-stt --manifest ./data/manifest.csv --out-dir ./runs/stt --profile auto --resume
 
-# 4. EnCodec token çıkarma & koşullu TTS eğitimi
+# 4. Çok Modlu (Ses + RGB Video CLIP + 3D Köpek İskeleti) InterPet4D eğitimi
+canine-prepare-interpet --data-dir ./data
+canine-extract-mm --manifest ./data/interpet_manifest.csv --out-dir ./data/mm_features --stt-ckpt ./runs/stt/best.pt
+canine-train-mm --features-dir ./data/mm_features --out-dir ./runs/mm --profile auto --resume
+
+# 5. EnCodec token çıkarma & koşullu TTS eğitimi
 canine-extract-tokens --manifest ./data/manifest.csv --out-dir ./data/tts_tokens
 canine-train-tts --tokens-dir ./data/tts_tokens --out-dir ./runs/tts --profile auto --resume
 
-# 5. Değerlendirme (STT + Round-Trip TTS→STT)
+# 6. Değerlendirme (STT + Round-Trip TTS→STT)
 canine-eval --manifest ./data/manifest.csv --stt-ckpt ./runs/stt/best.pt --tts-ckpt ./runs/tts/best.pt --out-dir ./runs/eval
 
-# 6. Gradio Web Arayüzü
-canine-app --stt-ckpt ./runs/stt/best.pt --tts-ckpt ./runs/tts/best.pt --discovery-dir ./runs/discovery --share
+# 7. Gradio Web Arayüzü
+canine-app --stt-ckpt ./runs/stt/best.pt --mm-ckpt ./runs/mm/best.pt --tts-ckpt ./runs/tts/best.pt --discovery-dir ./runs/discovery --share
 ```
 
 ## Testler

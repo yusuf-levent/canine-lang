@@ -18,13 +18,16 @@ from canine_lang.constants import (
     VALENCE_LABELS,
 )
 from canine_lang.evaluation.evaluate import load_stt_from_checkpoint, load_tts_from_checkpoint
+from canine_lang.models.multimodal_model import VisionFeatureExtractor
 from canine_lang.models.tts_model import CanineCodec
 from canine_lang.multimodal import analyze_video
+from canine_lang.training.train_multimodal import load_multimodal_from_checkpoint
 
 
 def build_app(
     stt_ckpt: str,
     tts_ckpt: Optional[str] = None,
+    mm_ckpt: Optional[str] = None,
     discovery_dir: Optional[str] = None,
     device: Optional[str] = None,
 ):
@@ -32,6 +35,16 @@ def build_app(
 
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     stt_model = load_stt_from_checkpoint(stt_ckpt, device=dev)
+
+    mm_model = None
+    vision_ext = None
+    if mm_ckpt and Path(mm_ckpt).exists():
+        mm_model, mm_cfg = load_multimodal_from_checkpoint(mm_ckpt, device=dev)
+        vision_ext = VisionFeatureExtractor(
+            model_name=str(mm_cfg.get("clip_model_name", "openai/clip-vit-base-patch32")),
+            vision_type=str(mm_cfg.get("vision_type", "clip")),
+            device=dev,
+        )
 
     tts_bundle = None
     if tts_ckpt and Path(tts_ckpt).exists():
@@ -57,9 +70,18 @@ def build_app(
 
     def _predict_video(video_path):
         if not video_path:
-            return "Lütfen bir video dosyası yükleyin.", ""
-        res = analyze_video(video_path, stt_model=stt_model, device=dev)
-        return res["summary_tr"], json.dumps(res["segments"], indent=2, ensure_ascii=False)
+            return "Lütfen bir video dosyası yükleyin.", "", {}
+        res = analyze_video(
+            video_path,
+            stt_model=stt_model,
+            mm_model=mm_model,
+            vision_extractor=vision_ext,
+            device=dev,
+        )
+        beh_probs = {}
+        if res.get("multimodal_prediction"):
+            beh_probs = res["multimodal_prediction"]["behavior_probs"]
+        return res["summary_tr"], json.dumps(res["segments"], indent=2, ensure_ascii=False), beh_probs
 
     def _synthesize(breed, age_group, activity, arousal, valence, edbu_text, cfg_scale, temperature, max_sec):
         if tts_bundle is None:
@@ -116,12 +138,14 @@ def build_app(
             audio_btn = gr.Button("Sesi Analiz Et", variant="primary")
             audio_btn.click(_predict_audio, inputs=[audio_in], outputs=[stt_text, stt_probs])
 
-            gr.Markdown("### 🎥 Çok Modlu Video Analizi (Ses + Hareket Enerjisi)")
+            gr.Markdown("### 🎥 Çok Modlu Video Analizi (Ses + RGB Görüntü CLIP + 3D İskeletle Eğitilmiş Model)")
             video_in = gr.Video(label="Köpek Videosu")
-            video_btn = gr.Button("Videoyu Analiz Et")
-            vid_summary = gr.Markdown()
+            video_btn = gr.Button("Videoyu Analiz Et", variant="primary")
+            with gr.Row():
+                vid_summary = gr.Markdown()
+                vid_beh_probs = gr.Label(label="Öğrenilmiş Davranış Olasılıkları (Audio+RGB)", num_top_classes=5)
             vid_json = gr.Code(label="Zaman Damgalı Segmentler", language="json")
-            video_btn.click(_predict_video, inputs=[video_in], outputs=[vid_summary, vid_json])
+            video_btn.click(_predict_video, inputs=[video_in], outputs=[vid_summary, vid_json, vid_beh_probs])
 
         with gr.Tab("2. Köpek TTS (Sentetik Ses Üretici + Doğrulama)"):
             with gr.Row():
@@ -159,6 +183,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Launch CanineLang Gradio web app.")
     parser.add_argument("--stt-ckpt", type=str, required=True)
     parser.add_argument("--tts-ckpt", type=str, default=None)
+    parser.add_argument("--mm-ckpt", type=str, default=None)
     parser.add_argument("--discovery-dir", type=str, default=None)
     parser.add_argument("--share", action="store_true")
     parser.add_argument("--port", type=int, default=7860)
@@ -167,6 +192,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     demo = build_app(
         stt_ckpt=args.stt_ckpt,
         tts_ckpt=args.tts_ckpt,
+        mm_ckpt=args.mm_ckpt,
         discovery_dir=args.discovery_dir,
     )
     demo.launch(share=args.share, server_port=args.port)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Mapping, Optional, Sequence
 
 EDBU_VOCAB: List[str] = [str(i) for i in range(15)]
@@ -266,4 +267,104 @@ def format_translation_en(pred: Mapping[str, object]) -> str:
             f"**{val}** valence and **{aro}** arousal."
         ),
     ]
+    return "\n".join(lines)
+
+
+# --- InterPet4D Tri-Modal (Audio + RGB Video + 3D Skeleton) Interaction Behaviors ---
+
+INTERACTION_BEHAVIOR_LABELS: List[str] = [
+    "sit",
+    "paw_shake",
+    "lie_down",
+    "turn_spin",
+    "walk_follow",
+    "stay_wait",
+    "petting_affection",
+    "call_approach",
+    "stand_up",
+    "jump_play",
+]
+
+INTERACTION_BEHAVIOR_TO_ID: Dict[str, int] = {
+    lbl: i for i, lbl in enumerate(INTERACTION_BEHAVIOR_LABELS)
+}
+
+INTERACTION_BEHAVIOR_TR: Dict[str, str] = {
+    "sit": "oturma (sit)",
+    "paw_shake": "pati verme / çak (paw/high five)",
+    "lie_down": "yatma / uzanma (lie down)",
+    "turn_spin": "dönme / spin",
+    "walk_follow": "yürüme / takip etme",
+    "stay_wait": "bekleme / sabit durma (stay)",
+    "petting_affection": "sevilme / okşama",
+    "call_approach": "çağrıya gelme / yaklaşma",
+    "stand_up": "ayağa kalkma",
+    "jump_play": "zıplama / oyun",
+}
+
+_INTERPET_PATTERNS: List[tuple[str, re.Pattern[str]]] = [
+    ("sit", re.compile(r"\b(sit|sits|sitting|seated|settles)\b", re.IGNORECASE)),
+    ("paw_shake", re.compile(r"\b(paw|paws|high[\s-]?five|shake)\b", re.IGNORECASE)),
+    ("lie_down", re.compile(r"\b(lie|lies|lying|lay|lays|down)\b", re.IGNORECASE)),
+    ("turn_spin", re.compile(r"\b(turn|turns|turning|spin|spins|circle)\b", re.IGNORECASE)),
+    ("walk_follow", re.compile(r"\b(walk|walks|walking|follow|follows|following|beside)\b", re.IGNORECASE)),
+    ("stay_wait", re.compile(r"\b(stay|stays|staying|wait|waits|waiting|remain)\b", re.IGNORECASE)),
+    ("petting_affection", re.compile(r"\b(pet|pets|petting|pat|pats|stroke|strokes|stroking|rub|rubs|hug|cuddle)\b", re.IGNORECASE)),
+    ("call_approach", re.compile(r"\b(call|calls|calling|approach|approaches|come\s+over|beckon)\b", re.IGNORECASE)),
+    ("stand_up", re.compile(r"\b(stand|stands|standing|get\s+up|rises)\b", re.IGNORECASE)),
+    ("jump_play", re.compile(r"\b(jump|jumps|jumping|play|plays|playing|hop|hops)\b", re.IGNORECASE)),
+]
+
+
+def extract_interpet_behaviors(caption: object) -> List[str]:
+    """Deterministically extract canonical InterPet4D behavior tags from an English caption."""
+    if caption is None:
+        return []
+    text = str(caption).strip()
+    if not text or text.lower() in {"nan", "none"}:
+        return []
+    found: List[str] = []
+    for label, pattern in _INTERPET_PATTERNS:
+        if pattern.search(text):
+            found.append(label)
+    return found
+
+
+def format_multimodal_tr(
+    mm_pred: Mapping[str, object],
+    stt_pred: Optional[Mapping[str, object]] = None,
+) -> str:
+    """Format a Turkish interpretation combining Tri-Modal Audio+Vision+3D predictions and STT."""
+    lines: List[str] = ["### 🧠 Çok Modlu (Ses + Görüntü + 3D İskelet) Analizi"]
+    top_behaviors = mm_pred.get("top_behaviors", [])
+    if isinstance(top_behaviors, list) and top_behaviors:
+        formatted = [
+            f"**{INTERACTION_BEHAVIOR_TR.get(str(b['label']), str(b['label']))}** ({float(b['prob']):.0%})"
+            for b in top_behaviors[:4]
+        ]
+        lines.append("Tahmini Davranışlar: " + ", ".join(formatted))
+    else:
+        lines.append("Tahmini Davranışlar: belirgin davranış eşiği aşılmadı.")
+
+    av_align = mm_pred.get("audio_vision_alignment")
+    if av_align is not None:
+        lines.append(f"Ses–Görüntü Hizalama Skoru (Cosine): `{float(av_align):.3f}`")
+
+    dyn = mm_pred.get("predicted_dynamics")
+    if isinstance(dyn, Mapping):
+        spd = float(dyn.get("root_speed", 0.0))
+        rot = float(dyn.get("rotation_energy", 0.0))
+        vert = float(dyn.get("vertical_delta", 0.0))
+        lines.append(
+            f"Tahmini 3D Hareket Dinamiği: hız=`{spd:.3f}`, dönüş=`{rot:.3f}`, dikey_değişim=`{vert:+.3f}`"
+        )
+
+    modes = mm_pred.get("active_modalities", [])
+    if modes:
+        lines.append(f"Aktif Modlar: `{', '.join(str(m) for m in modes)}`")
+
+    if stt_pred is not None and "summary_tr" in stt_pred:
+        lines.append("\n### 🎙️ Ses (STT) Yorumu")
+        lines.append(str(stt_pred["summary_tr"]))
+
     return "\n".join(lines)
