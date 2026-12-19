@@ -1,0 +1,173 @@
+"""PyTorch Dataset, collator, balanced sampler, and class-weight helpers for Canine STT."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+import torch
+from torch.utils.data import Dataset, WeightedRandomSampler
+
+from canine_lang.audio_utils import load_audio
+from canine_lang.constants import HEAD_TO_ID, parse_edbu_sequence
+
+
+class CanineSTTDataset(Dataset):
+    """Multi-task dataset yielding 16 kHz waveforms and sparse labels (-100 when missing)."""
+
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        target_sr: int = 16000,
+        max_duration_sec: float = 6.0,
+        is_train: bool = True,
+        seed: int = 42,
+    ) -> None:
+        self.df = df.reset_index(drop=True)
+        self.target_sr = int(target_sr)
+        self.max_duration_sec = float(max_duration_sec)
+        self.is_train = bool(is_train)
+        self.seed = int(seed)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def _augment(self, wav: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        # Random gain
+        if rng.random() < 0.7:
+            gain = float(rng.uniform(0.7, 1.3))
+            wav = wav * gain
+        # Mild Gaussian noise
+        if rng.random() < 0.5:
+            noise_std = float(rng.uniform(0.001, 0.015))
+            wav = wav + rng.normal(0.0, noise_std, size=wav.shape).astype(np.float32)
+        # Small time shift (up to 100 ms)
+        if rng.random() < 0.5 and wav.shape[0] > 1600:
+            max_shift = min(int(0.1 * self.target_sr), wav.shape[0] // 8)
+            shift = int(rng.integers(-max_shift, max_shift + 1))
+            if shift != 0:
+                wav = np.roll(wav, shift)
+        return np.clip(wav, -1.0, 1.0).astype(np.float32, copy=False)
+
+    def _label_id(self, head: str, val: object) -> int:
+        if val is None or (isinstance(val, float) and np.isnan(val)):
+            return -100
+        key = str(val).strip()
+        if not key or key.lower() in {"nan", "none"}:
+            return -100
+        return HEAD_TO_ID[head].get(key, -100)
+
+    def __getitem__(self, idx: int) -> Dict[str, object]:
+        row = self.df.iloc[idx]
+        rng = np.random.default_rng() if self.is_train else np.random.default_rng(self.seed + idx)
+        wav = load_audio(
+            row["audio_path"],
+            target_sr=self.target_sr,
+            max_duration_sec=self.max_duration_sec,
+            random_crop=self.is_train,
+            rng=rng,
+            normalize=False,
+        )
+        if self.is_train:
+            wav = self._augment(wav, rng)
+
+        # Guarantee minimum length for WavLM CNN encoder (>= 400 samples)
+        if wav.shape[0] < 640:
+            wav = np.pad(wav, (0, 640 - wav.shape[0]))
+
+        item: Dict[str, object] = {
+            "sample_id": str(row.get("sample_id", idx)),
+            "dataset": str(row.get("dataset", "unknown")),
+            "waveform": torch.from_numpy(wav),
+            "waveform_len": int(wav.shape[0]),
+            "edbu_ids": parse_edbu_sequence(row.get("edbu_collapsed")),
+        }
+        for head in HEAD_TO_ID:
+            item[head] = self._label_id(head, row.get(head))
+        return item
+
+
+def collate_stt_batch(batch: Sequence[Dict[str, object]]) -> Dict[str, object]:
+    """Pad variable-length waveforms and pack CTC targets safely."""
+    bsz = len(batch)
+    lengths = torch.tensor([int(b["waveform_len"]) for b in batch], dtype=torch.long)
+    max_len = int(lengths.max().item())
+
+    waveforms = torch.zeros((bsz, max_len), dtype=torch.float32)
+    attention_mask = torch.zeros((bsz, max_len), dtype=torch.long)
+    for i, b in enumerate(batch):
+        wav = b["waveform"]
+        assert isinstance(wav, torch.Tensor)
+        n = wav.shape[0]
+        waveforms[i, :n] = wav
+        attention_mask[i, :n] = 1
+
+    edbu_lists: List[List[int]] = [list(b["edbu_ids"]) for b in batch]  # type: ignore[arg-type]
+    edbu_lengths = torch.tensor([len(x) for x in edbu_lists], dtype=torch.long)
+    flat_edbu = [tok for seq in edbu_lists for tok in seq]
+    edbu_targets = (
+        torch.tensor(flat_edbu, dtype=torch.long)
+        if flat_edbu
+        else torch.empty(0, dtype=torch.long)
+    )
+
+    out: Dict[str, object] = {
+        "sample_ids": [str(b["sample_id"]) for b in batch],
+        "datasets": [str(b["dataset"]) for b in batch],
+        "waveforms": waveforms,
+        "attention_mask": attention_mask,
+        "waveform_lengths": lengths,
+        "edbu_targets": edbu_targets,
+        "edbu_lengths": edbu_lengths,
+        "edbu_lists": edbu_lists,
+    }
+    for head in HEAD_TO_ID:
+        out[head] = torch.tensor([int(b[head]) for b in batch], dtype=torch.long)
+    return out
+
+
+def build_balanced_sampler(
+    df: pd.DataFrame,
+    temperature: float = 0.5,
+) -> Optional[WeightedRandomSampler]:
+    """Temperature-scaled WeightedRandomSampler balancing datasets (CATVD, BpAE, Emotion)."""
+    if df.empty or "dataset" not in df.columns:
+        return None
+    counts = df["dataset"].value_counts()
+    if len(counts) <= 1:
+        return None
+    # Probability proportional to count^temperature
+    ds_weights = {ds: (float(cnt) ** float(temperature)) / float(cnt) for ds, cnt in counts.items()}
+    sample_weights = [ds_weights[str(ds)] for ds in df["dataset"]]
+    return WeightedRandomSampler(
+        weights=torch.tensor(sample_weights, dtype=torch.double),
+        num_samples=len(df),
+        replacement=True,
+    )
+
+
+def compute_class_weights(
+    df: pd.DataFrame,
+    col: str,
+    labels: Sequence[str],
+    max_weight: float = 5.0,
+) -> Optional[torch.Tensor]:
+    """Inverse-sqrt class weights tensor clipped to [0.25, max_weight]."""
+    if df.empty or col not in df.columns:
+        return None
+    counts = df[col].dropna().astype(str).value_counts().to_dict()
+    if not counts:
+        return None
+    raw = []
+    total = float(sum(counts.values()))
+    n_cls = float(len(labels))
+    for lbl in labels:
+        c = float(counts.get(lbl, 0))
+        if c <= 0:
+            raw.append(1.0)
+        else:
+            raw.append((total / (n_cls * c)) ** 0.5)
+    weights = np.clip(np.array(raw, dtype=np.float32), 0.25, float(max_weight))
+    weights = weights / max(float(weights.mean()), 1e-6)
+    return torch.from_numpy(weights)

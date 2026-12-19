@@ -1,0 +1,37 @@
+# Data & training artifacts (root-anchored so src/canine_lang/data/ is tracked!)
+/data/
+/runs/
+/checkpoints/
+/outputs/
+*.wav
+*.flac
+*.mp3
+*.mp4
+*.tar
+*.tar.gz
+*.zip
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npz
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Notebooks & IDE
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
