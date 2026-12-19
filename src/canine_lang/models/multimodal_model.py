@@ -10,6 +10,8 @@ Trained with:
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
+import subprocess
 from typing import Dict, List, Mapping, Optional, Tuple
 
 import cv2
@@ -68,15 +70,52 @@ class VisionFeatureExtractor:
 
         assert self.processor is not None and self.model is not None
         feats: List[np.ndarray] = []
-        batch_size = 32
+        batch_size = 64
+        use_cuda_bf16 = str(self.device).startswith("cuda") and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
         for i in range(0, len(rgb_frames), batch_size):
             chunk = rgb_frames[i : i + batch_size]
             inputs = self.processor(images=chunk, return_tensors="pt")
-            pixel_values = inputs["pixel_values"].to(self.device)
-            emb = self.model(pixel_values=pixel_values).image_embeds
+            pixel_values = inputs["pixel_values"].to(self.device, non_blocking=True)
+            with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_cuda_bf16):
+                emb = self.model(pixel_values=pixel_values).image_embeds
             emb = F.normalize(emb.float(), dim=-1)
             feats.append(emb.cpu().numpy())
         return np.concatenate(feats, axis=0)
+
+    def _sample_frames_ffmpeg(
+        self,
+        video_path: str | Path,
+        target_fps: float = 2.0,
+        max_seconds: float = 60.0,
+        size: int = 224,
+    ) -> Tuple[np.ndarray, List[np.ndarray]]:
+        """Fast C/SIMD frame sampling directly at target FPS and 224x224 via ffmpeg."""
+        if shutil.which("ffmpeg") is None:
+            return np.zeros(0, dtype=np.float32), []
+        cmd = [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(video_path),
+            "-t",
+            str(max_seconds),
+            "-vf",
+            f"fps={target_fps},scale={size}:{size}",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+        frame_bytes = size * size * 3
+        if res.returncode != 0 or len(res.stdout) < frame_bytes:
+            return np.zeros(0, dtype=np.float32), []
+        n_frames = len(res.stdout) // frame_bytes
+        arr = np.frombuffer(res.stdout[: n_frames * frame_bytes], dtype=np.uint8).reshape(n_frames, size, size, 3)
+        timestamps = np.arange(n_frames, dtype=np.float32) / float(max(0.25, target_fps))
+        return timestamps, [arr[i] for i in range(n_frames)]
 
     def extract_video_features(
         self,
@@ -85,6 +124,12 @@ class VisionFeatureExtractor:
         max_seconds: float = 60.0,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Sample RGB frames at `target_fps` and return `(timestamps [T_v], features [T_v, D])`."""
+        ts_ff, frames_ff = self._sample_frames_ffmpeg(video_path, target_fps=target_fps, max_seconds=max_seconds, size=224)
+        if frames_ff:
+            feats = self._encode_frames(frames_ff)
+            return ts_ff, feats.astype(np.float32)
+
+        # Fallback: OpenCV using grab() to skip full decode on unsampled frames
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             return np.zeros(0, dtype=np.float32), np.zeros((0, self.vision_dim), dtype=np.float32)
@@ -97,12 +142,14 @@ class VisionFeatureExtractor:
         frames_rgb: List[np.ndarray] = []
         idx = 0
         while idx < max_frames:
-            ok, frame_bgr = cap.read()
-            if not ok:
+            if not cap.grab():
                 break
             if idx % step == 0:
-                timestamps.append(idx / native_fps)
-                frames_rgb.append(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+                ok, frame_bgr = cap.retrieve()
+                if ok and frame_bgr is not None:
+                    small = cv2.resize(frame_bgr, (224, 224))
+                    timestamps.append(idx / native_fps)
+                    frames_rgb.append(cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
             idx += 1
         cap.release()
 

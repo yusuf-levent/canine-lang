@@ -79,7 +79,9 @@ def extract_audio_backbone_feats(
         wav = np.pad(wav, (0, 640 - wav.shape[0]))
     wav_t = torch.from_numpy(wav).unsqueeze(0).to(device)
     mask_t = torch.ones_like(wav_t, dtype=torch.long)
-    out = stt_model.backbone(input_values=wav_t, attention_mask=mask_t, output_hidden_states=True)
+    use_cuda_bf16 = str(device).startswith("cuda") and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_cuda_bf16):
+        out = stt_model.backbone(input_values=wav_t, attention_mask=mask_t, output_hidden_states=True)
     hs = out.last_hidden_state[0].float().cpu().numpy()  # (T_a, H)
     return _pool_sequence(hs, target_steps)
 
