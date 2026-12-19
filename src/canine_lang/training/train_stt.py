@@ -229,6 +229,9 @@ def train_stt(
                 )
                 scaled_loss = loss / max(1, cfg.grad_accum)
 
+            if not scaled_loss.requires_grad or not torch.isfinite(scaled_loss):
+                continue
+
             if use_scaler:
                 scaler.scale(scaled_loss).backward()
             else:

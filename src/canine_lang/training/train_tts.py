@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import json
 import math
 import random
@@ -156,7 +157,7 @@ def train_tts(
         is_train=False,
     )
 
-    collate_fn = lambda b: collate_tts_batch(b, pad_cond_id=vocab.pad_id, max_seq_len=cfg.max_seq_len)
+    collate_fn = partial(collate_tts_batch, pad_cond_id=vocab.pad_id, max_seq_len=cfg.max_seq_len)
     train_loader = DataLoader(
         train_ds,
         batch_size=cfg.batch_size,

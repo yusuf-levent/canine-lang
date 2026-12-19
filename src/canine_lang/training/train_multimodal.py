@@ -243,6 +243,9 @@ def train_multimodal(
                 outputs = model(a, vision_feats=v, motion_feats=m, has_vision=hv, has_motion=hm)
                 loss, _ = model.compute_loss(outputs, batch)
 
+            if not loss.requires_grad or not torch.isfinite(loss):
+                continue
+
             if use_scaler:
                 scaler.scale(loss).backward()
                 scaler.unscale_(optimizer)
