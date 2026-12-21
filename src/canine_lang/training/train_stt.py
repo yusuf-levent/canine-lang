@@ -161,7 +161,11 @@ def train_stt(
     train_ds = CanineSTTDataset(train_df, max_duration_sec=cfg.max_duration_sec, is_train=True, seed=cfg.seed)
     val_ds = CanineSTTDataset(val_df, max_duration_sec=cfg.max_duration_sec, is_train=False, seed=cfg.seed)
 
-    sampler = build_balanced_sampler(train_df, temperature=cfg.sampler_temperature)
+    sampler = build_balanced_sampler(
+        train_df,
+        temperature=cfg.sampler_temperature,
+        num_samples=cfg.max_epoch_samples,
+    )
     train_loader = DataLoader(
         train_ds,
         batch_size=cfg.batch_size,
@@ -290,6 +294,12 @@ def train_stt(
             running_loss += float(loss.detach().item())
             n_batches += 1
             pbar.set_postfix(loss=f"{loss_dict['loss_total']:.3f}")
+            if step_idx % 200 == 0 or step_idx == len(train_loader):
+                avg_l = running_loss / max(1, n_batches)
+                print(
+                    f"  [STT Ep {epoch}/{cfg.epochs} | batch {step_idx}/{len(train_loader)}] loss={avg_l:.4f}",
+                    flush=True,
+                )
 
         val_metrics = evaluate_stt(model, val_loader, device, amp_dtype=amp_dtype)
         used_ema = False
@@ -375,6 +385,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--backbone-type", type=str, default=None, choices=["wavlm", "dummy"])
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--max-epoch-samples", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
 
@@ -385,6 +396,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         cfg.epochs = args.epochs
     if args.batch_size is not None:
         cfg.batch_size = args.batch_size
+    if args.max_epoch_samples is not None:
+        cfg.max_epoch_samples = args.max_epoch_samples
 
     train_stt(manifest_path=args.manifest, out_dir=args.out_dir, cfg=cfg, resume=args.resume)
 

@@ -130,19 +130,21 @@ def collate_stt_batch(batch: Sequence[Dict[str, object]]) -> Dict[str, object]:
 def build_balanced_sampler(
     df: pd.DataFrame,
     temperature: float = 0.5,
+    num_samples: Optional[int] = None,
 ) -> Optional[WeightedRandomSampler]:
     """Temperature-scaled WeightedRandomSampler balancing datasets (CATVD, BpAE, Emotion)."""
     if df.empty or "dataset" not in df.columns:
         return None
     counts = df["dataset"].value_counts()
-    if len(counts) <= 1:
+    if len(counts) <= 1 and (num_samples is None or num_samples >= len(df)):
         return None
     # Probability proportional to count^temperature
     ds_weights = {ds: (float(cnt) ** float(temperature)) / float(cnt) for ds, cnt in counts.items()}
     sample_weights = [ds_weights[str(ds)] for ds in df["dataset"]]
+    target_n = min(len(df), int(num_samples)) if num_samples is not None and num_samples > 0 else len(df)
     return WeightedRandomSampler(
         weights=torch.tensor(sample_weights, dtype=torch.double),
-        num_samples=len(df),
+        num_samples=target_n,
         replacement=True,
     )
 

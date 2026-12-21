@@ -64,6 +64,7 @@ def main() -> None:
 
     elif stage == "train_stt":
         epochs = os.environ.get("STT_EPOCHS")
+        max_epoch_samples = os.environ.get("MAX_EPOCH_SAMPLES")
         cmd = [
             "canine-train-stt",
             "--manifest", str(DATA_DIR / "manifest.csv"),
@@ -73,6 +74,8 @@ def main() -> None:
         ]
         if epochs:
             cmd += ["--epochs", epochs]
+        if max_epoch_samples:
+            cmd += ["--max-epoch-samples", max_epoch_samples]
         _run(cmd)
 
     elif stage == "prepare_interpet":

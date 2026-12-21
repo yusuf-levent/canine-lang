@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Dict
+from typing import Dict, Optional
 
 
 @dataclass
@@ -45,6 +45,7 @@ class STTConfig:
     num_workers: int = 2
     max_duration_sec: float = 6.0
     sampler_temperature: float = 0.5
+    max_epoch_samples: Optional[int] = None
     seed: int = 42
     head_loss_weights: Dict[str, float] = field(
         default_factory=lambda: {
