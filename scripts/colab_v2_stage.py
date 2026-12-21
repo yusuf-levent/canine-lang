@@ -20,6 +20,7 @@ def _run(cmd: list[str]) -> None:
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
     )
     assert proc.stdout is not None
     for line in proc.stdout:

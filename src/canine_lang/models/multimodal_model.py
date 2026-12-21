@@ -78,6 +78,18 @@ class VisionFeatureExtractor:
         elif vision_type != "dummy":
             raise ValueError(f"Unsupported vision_type: {vision_type}")
 
+    @staticmethod
+    def _unwrap_features(out: object) -> torch.Tensor:
+        if isinstance(out, torch.Tensor):
+            return out
+        pooler = getattr(out, "pooler_output", None)
+        if pooler is not None:
+            return pooler
+        last_hidden = getattr(out, "last_hidden_state", None)
+        if last_hidden is not None:
+            return last_hidden[:, 0]
+        return out[0]  # type: ignore[index]
+
     @torch.no_grad()
     def _precompute_siglip_text_embeds(self) -> None:
         if self.vision_type != "siglip" or self.processor is None or self.model is None:
@@ -85,7 +97,7 @@ class VisionFeatureExtractor:
         prompts = [INTERPET_VISUAL_PROMPTS[lbl] for lbl in INTERACTION_BEHAVIOR_LABELS]
         inputs = self.processor(text=prompts, padding="max_length", return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items() if k in ("input_ids", "attention_mask")}
-        txt_feats = self.model.get_text_features(**inputs)
+        txt_feats = self._unwrap_features(self.model.get_text_features(**inputs))
         self._text_embeds = F.normalize(txt_feats.float(), dim=-1).cpu()
         self._logit_scale = float(self.model.logit_scale.exp().item())
         self._logit_bias = float(self.model.logit_bias.item())
@@ -130,7 +142,7 @@ class VisionFeatureExtractor:
             pixel_values = inputs["pixel_values"].to(self.device, non_blocking=True)
             with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_cuda_bf16):
                 if self.vision_type == "siglip":
-                    emb = self.model.get_image_features(pixel_values=pixel_values)
+                    emb = self._unwrap_features(self.model.get_image_features(pixel_values=pixel_values))
                 else:
                     emb = self.model(pixel_values=pixel_values).image_embeds
             emb = F.normalize(emb.float(), dim=-1)
