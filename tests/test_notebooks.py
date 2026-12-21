@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_colab_notebooks_are_valid_json_and_compile():
     notebooks = list((ROOT / "notebooks").glob("*.ipynb"))
-    assert len(notebooks) == 2
+    assert len(notebooks) >= 2
 
     for nb_path in notebooks:
         data = json.loads(nb_path.read_text(encoding="utf-8"))

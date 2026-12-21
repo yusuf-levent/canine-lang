@@ -22,15 +22,32 @@ import torch.nn.functional as F
 
 from canine_lang.constants import INTERACTION_BEHAVIOR_LABELS, format_multimodal_tr
 
+INTERPET_VISUAL_PROMPTS: Dict[str, str] = {
+    "sit": "a dog sitting calmly on the floor",
+    "paw_shake": "a dog lifting its paw to shake hands or high five with a person",
+    "lie_down": "a dog lying down flat resting on the floor",
+    "turn_spin": "a dog turning around in a circle or spinning",
+    "walk_follow": "a dog walking or following beside a person",
+    "stay_wait": "a dog standing still waiting attentively looking at a person",
+    "petting_affection": "a person petting, stroking, or cuddling a dog",
+    "call_approach": "a dog running or approaching excitedly toward a person",
+    "stand_up": "a dog standing upright on all four legs",
+    "jump_play": "a dog jumping, bouncing, or playing energetically with a toy or person",
+}
+
 
 class VisionFeatureExtractor:
-    """Extract per-frame RGB embeddings via CLIP ViT-B/32 (or deterministic dummy extractor for tests)."""
+    """Extract per-frame RGB embeddings via SigLIP / CLIP (or deterministic dummy extractor for tests).
+
+    Supports zero-shot behavior grounding (`zero_shot_behavior_probs`) to eliminate studio
+    prior bias on real-world user videos.
+    """
 
     def __init__(
         self,
-        model_name: str = "openai/clip-vit-base-patch32",
-        vision_type: str = "clip",
-        vision_dim: int = 512,
+        model_name: str = "google/siglip-base-patch16-224",
+        vision_type: str = "siglip",
+        vision_dim: int = 768,
         device: str = "cpu",
     ) -> None:
         self.model_name = model_name
@@ -39,6 +56,9 @@ class VisionFeatureExtractor:
         self.device = device
         self.model = None
         self.processor = None
+        self._text_embeds: Optional[torch.Tensor] = None
+        self._logit_scale: float = 10.0
+        self._logit_bias: float = 0.0
 
         if vision_type == "clip":
             from transformers import CLIPImageProcessor, CLIPVisionModelWithProjection
@@ -47,8 +67,40 @@ class VisionFeatureExtractor:
             self.model = CLIPVisionModelWithProjection.from_pretrained(model_name).to(device)
             self.model.eval()
             self.vision_dim = int(self.model.config.projection_dim)
+        elif vision_type == "siglip":
+            from transformers import SiglipModel, SiglipProcessor
+
+            self.processor = SiglipProcessor.from_pretrained(model_name)
+            self.model = SiglipModel.from_pretrained(model_name).to(device)
+            self.model.eval()
+            self.vision_dim = int(self.model.config.vision_config.hidden_size)
+            self._precompute_siglip_text_embeds()
         elif vision_type != "dummy":
             raise ValueError(f"Unsupported vision_type: {vision_type}")
+
+    @torch.no_grad()
+    def _precompute_siglip_text_embeds(self) -> None:
+        if self.vision_type != "siglip" or self.processor is None or self.model is None:
+            return
+        prompts = [INTERPET_VISUAL_PROMPTS[lbl] for lbl in INTERACTION_BEHAVIOR_LABELS]
+        inputs = self.processor(text=prompts, padding="max_length", return_tensors="pt")
+        inputs = {k: v.to(self.device) for k, v in inputs.items() if k in ("input_ids", "attention_mask")}
+        txt_feats = self.model.get_text_features(**inputs)
+        self._text_embeds = F.normalize(txt_feats.float(), dim=-1).cpu()
+        self._logit_scale = float(self.model.logit_scale.exp().item())
+        self._logit_bias = float(self.model.logit_bias.item())
+
+    def zero_shot_behavior_probs(self, frame_embeds: np.ndarray) -> Optional[Dict[str, float]]:
+        """Compute calibrated zero-shot behavior probabilities averaged over video frames."""
+        if frame_embeds is None or len(frame_embeds) == 0:
+            return None
+        if self.vision_type != "siglip" or self._text_embeds is None:
+            return None
+        img = torch.from_numpy(np.asarray(frame_embeds, dtype=np.float32))
+        img = F.normalize(img, dim=-1)
+        logits = (img @ self._text_embeds.t()) * self._logit_scale + self._logit_bias
+        probs = torch.sigmoid(logits).mean(dim=0).numpy()
+        return {lbl: float(probs[i]) for i, lbl in enumerate(INTERACTION_BEHAVIOR_LABELS)}
 
     @torch.no_grad()
     def _encode_frames(self, rgb_frames: List[np.ndarray]) -> np.ndarray:
@@ -77,7 +129,10 @@ class VisionFeatureExtractor:
             inputs = self.processor(images=chunk, return_tensors="pt")
             pixel_values = inputs["pixel_values"].to(self.device, non_blocking=True)
             with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_cuda_bf16):
-                emb = self.model(pixel_values=pixel_values).image_embeds
+                if self.vision_type == "siglip":
+                    emb = self.model.get_image_features(pixel_values=pixel_values)
+                else:
+                    emb = self.model(pixel_values=pixel_values).image_embeds
             emb = F.normalize(emb.float(), dim=-1)
             feats.append(emb.cpu().numpy())
         return np.concatenate(feats, axis=0)
@@ -347,7 +402,12 @@ class CanineMultimodalModel(nn.Module):
 
         fused = self.fusion_mlp(torch.cat([_masked_mean(a_fused, audio_mask), vm_fused.mean(dim=1)], dim=-1))
         behavior_logits = self.behavior_head(fused)
-        dynamics_pred = self.dynamics_head(fused)
+        raw_dyn = self.dynamics_head(fused)
+        # Ensure root_speed (>=0) and rotation_energy (>=0) are physically non-negative; keep vertical_delta signed
+        dynamics_pred = torch.stack(
+            [F.softplus(raw_dyn[:, 0]), F.softplus(raw_dyn[:, 1]), raw_dyn[:, 2]],
+            dim=-1,
+        )
 
         return {
             "fused": fused,
@@ -365,18 +425,21 @@ class CanineMultimodalModel(nn.Module):
         contrastive_weight: float = 0.5,
         behavior_weight: float = 1.2,
         dynamics_weight: float = 0.5,
+        pos_weight: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Dict[str, float]]:
         device = outputs["behavior_logits"].device
         total_loss = torch.zeros((), device=device, dtype=torch.float32)
         metrics: Dict[str, float] = {}
 
-        # 1. Multi-label behavior classification
+        # 1. Multi-label behavior classification (pos_weight removes InterPet4D sit/lie_down prior bias)
         beh_targets = batch["behavior_targets"].to(device).float()
         has_beh = beh_targets.sum(dim=-1) > 0
         if has_beh.any():
+            pw = pos_weight.to(device=device, dtype=torch.float32) if pos_weight is not None else None
             beh_loss = F.binary_cross_entropy_with_logits(
                 outputs["behavior_logits"][has_beh].float(),
                 beh_targets[has_beh],
+                pos_weight=pw,
             )
             total_loss = total_loss + behavior_weight * beh_loss
             metrics["loss_behavior"] = float(beh_loss.detach().item())
@@ -429,6 +492,8 @@ class CanineMultimodalModel(nn.Module):
         vision_feats: Optional[np.ndarray] = None,
         motion_feats: Optional[np.ndarray] = None,
         stt_pred: Optional[Mapping[str, object]] = None,
+        zero_shot_probs: Optional[Mapping[str, float]] = None,
+        zero_shot_weight: float = 0.55,
         device: str = "cpu",
         threshold: float = 0.35,
     ) -> Dict[str, object]:
@@ -450,7 +515,18 @@ class CanineMultimodalModel(nn.Module):
 
         out = self.forward(a_t, vision_feats=v_t, motion_feats=m_t, has_vision=has_v, has_motion=has_m)
         probs = torch.sigmoid(out["behavior_logits"][0].float()).cpu().numpy()
-        prob_dict = {lbl: float(probs[i]) for i, lbl in enumerate(INTERACTION_BEHAVIOR_LABELS)}
+        learned_dict = {lbl: float(probs[i]) for i, lbl in enumerate(INTERACTION_BEHAVIOR_LABELS)}
+
+        if zero_shot_probs is not None:
+            w = float(np.clip(zero_shot_weight, 0.0, 1.0))
+            prob_dict = {
+                lbl: float(w * float(zero_shot_probs.get(lbl, learned_dict[lbl])) + (1.0 - w) * learned_dict[lbl])
+                for lbl in INTERACTION_BEHAVIOR_LABELS
+            }
+            active.append("siglip_zero_shot")
+        else:
+            prob_dict = learned_dict
+
         ranked = sorted(prob_dict.items(), key=lambda kv: -kv[1])
         top = [{"label": k, "prob": round(v, 4)} for k, v in ranked if v >= threshold][:4]
         if not top:
@@ -464,6 +540,8 @@ class CanineMultimodalModel(nn.Module):
         result: Dict[str, object] = {
             "active_modalities": active,
             "behavior_probs": prob_dict,
+            "learned_behavior_probs": learned_dict,
+            "zero_shot_behavior_probs": dict(zero_shot_probs) if zero_shot_probs is not None else None,
             "top_behaviors": top,
             "audio_vision_alignment": round(av_align, 4) if av_align is not None else None,
             "predicted_dynamics": {

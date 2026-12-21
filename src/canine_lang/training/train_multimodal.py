@@ -184,6 +184,25 @@ def train_multimodal(
     train_loader = DataLoader(train_ds, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.num_workers)
     val_loader = DataLoader(val_ds, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers)
 
+    # Auto-detect feature dimensions from pre-extracted cache so WavLM-Large (1024) + SigLIP (768) match automatically
+    if train_recs:
+        cfg.audio_dim = int(train_recs[0]["audio_feats"].shape[-1])  # type: ignore[union-attr]
+        cfg.vision_dim = int(train_recs[0]["vision_feats"].shape[-1])  # type: ignore[union-attr]
+        cfg.motion_dim = int(train_recs[0]["motion_feats"].shape[-1])  # type: ignore[union-attr]
+
+    # Compute per-behavior pos_weight to eliminate InterPet4D sit/lie_down prior bias
+    pos_weight: Optional[torch.Tensor] = None
+    if train_recs:
+        beh_mat = torch.stack([r["behavior_targets"].float() for r in train_recs], dim=0)  # type: ignore[union-attr]
+        has_any = beh_mat.sum(dim=-1) > 0
+        if has_any.any():
+            bm = beh_mat[has_any]
+            pos = bm.sum(dim=0)
+            neg = bm.shape[0] - pos
+            pw = (neg / pos.clamp_min(1.0)).clamp(min=0.5, max=float(cfg.pos_weight_cap))
+            pos_weight = pw.to(device)
+            print(f"[mm] Using balanced pos_weight (min={float(pw.min()):.2f}, max={float(pw.max()):.2f})")
+
     model = CanineMultimodalModel(
         audio_dim=cfg.audio_dim,
         vision_dim=cfg.vision_dim,
@@ -241,7 +260,7 @@ def train_multimodal(
 
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
                 outputs = model(a, vision_feats=v, motion_feats=m, has_vision=hv, has_motion=hm)
-                loss, _ = model.compute_loss(outputs, batch)
+                loss, _ = model.compute_loss(outputs, batch, pos_weight=pos_weight)
 
             if not loss.requires_grad or not torch.isfinite(loss):
                 continue
@@ -308,7 +327,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Train Tri-Modal CanineMultimodalModel.")
     parser.add_argument("--features-dir", type=str, required=True)
     parser.add_argument("--out-dir", type=str, required=True)
-    parser.add_argument("--profile", type=str, default="auto", choices=["auto", "a100", "l4", "t4", "cpu", "smoke"])
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default="auto",
+        choices=["auto", "h100", "a100", "l4", "t4", "cpu", "smoke", "h100_xl", "a100_xl", "l4_xl"],
+    )
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--resume", action="store_true")

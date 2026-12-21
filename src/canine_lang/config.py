@@ -29,6 +29,10 @@ class STTConfig:
     neck_heads: int = 8
     dropout: float = 0.2
     unfreeze_top_k_layers: int = 4
+    gradient_checkpointing: bool = False
+    label_smoothing: float = 0.0
+    ema_decay: float = 0.0
+    blank_penalty: float = 0.0
     batch_size: int = 16
     grad_accum: int = 2
     epochs: int = 15
@@ -83,6 +87,9 @@ class TTSConfig:
     num_workers: int = 2
     cond_drop_prob: float = 0.15
     full_uncond_prob: float = 0.10
+    min_new_tokens: int = 55
+    repetition_penalty: float = 1.05
+    balance_conditions: bool = False
     sample_every_epochs: int = 5
     seed: int = 42
     codebook_weights: tuple[float, ...] = (1.5, 1.0, 0.8, 0.6)
@@ -120,6 +127,8 @@ class MultimodalConfig:
     motion_fps: float = 10.0
     motion_drop_prob: float = 0.35
     vision_drop_prob: float = 0.20
+    pos_weight_cap: float = 5.0
+    zero_shot_fusion_weight: float = 0.55
     batch_size: int = 32
     epochs: int = 25
     lr: float = 3e-4
@@ -137,7 +146,61 @@ class MultimodalConfig:
 def get_multimodal_config(profile: str = "auto") -> MultimodalConfig:
     """Return MultimodalConfig tuned for the detected or requested GPU profile."""
     p = resolve_profile(profile)
-    if p == "a100":
+    if p == "h100_xl":
+        return MultimodalConfig(
+            profile="h100_xl",
+            clip_model_name="google/siglip-base-patch16-224",
+            vision_type="siglip",
+            audio_dim=1024,
+            vision_dim=768,
+            d_model=512,
+            n_layers=4,
+            n_heads=8,
+            batch_size=64,
+            epochs=35,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=2,
+            pos_weight_cap=5.0,
+            zero_shot_fusion_weight=0.55,
+        )
+    if p == "a100_xl":
+        return MultimodalConfig(
+            profile="a100_xl",
+            clip_model_name="google/siglip-base-patch16-224",
+            vision_type="siglip",
+            audio_dim=1024,
+            vision_dim=768,
+            d_model=512,
+            n_layers=4,
+            n_heads=8,
+            batch_size=64,
+            epochs=35,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=2,
+            pos_weight_cap=5.0,
+            zero_shot_fusion_weight=0.55,
+        )
+    if p == "l4_xl":
+        return MultimodalConfig(
+            profile="l4_xl",
+            clip_model_name="google/siglip-base-patch16-224",
+            vision_type="siglip",
+            audio_dim=1024,
+            vision_dim=768,
+            d_model=512,
+            n_layers=4,
+            n_heads=8,
+            batch_size=32,
+            epochs=35,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=2,
+            pos_weight_cap=5.0,
+            zero_shot_fusion_weight=0.55,
+        )
+    if p in ("h100", "a100"):
         return MultimodalConfig(profile="a100", batch_size=64, epochs=30, precision="bf16", num_workers=2)
     if p == "l4":
         return MultimodalConfig(profile="l4", batch_size=32, epochs=25, precision="bf16", num_workers=2)
@@ -167,6 +230,8 @@ def detect_gpu_profile() -> str:
             return "cpu"
         props = torch.cuda.get_device_properties(0)
         vram_gb = props.total_memory / (1024**3)
+        if vram_gb >= 70.0:
+            return "h100"
         if vram_gb >= 35.0:
             return "a100"
         if vram_gb >= 20.0:
@@ -186,7 +251,100 @@ def resolve_profile(profile: str) -> str:
 def get_stt_config(profile: str = "auto") -> STTConfig:
     """Return STTConfig tuned for the detected or requested GPU profile."""
     p = resolve_profile(profile)
-    if p == "a100":
+    if p == "h100_xl":
+        return STTConfig(
+            profile="h100_xl",
+            backbone_name="microsoft/wavlm-large",
+            hidden_size=1024,
+            neck_dim=768,
+            neck_layers=3,
+            neck_heads=8,
+            unfreeze_top_k_layers=8,
+            gradient_checkpointing=True,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=1.0,
+            sampler_temperature=0.35,
+            batch_size=32,
+            grad_accum=1,
+            epochs=12,
+            backbone_lr=2e-5,
+            head_lr=2.5e-4,
+            precision="bf16",
+            num_workers=4,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "a100_xl":
+        return STTConfig(
+            profile="a100_xl",
+            backbone_name="microsoft/wavlm-large",
+            hidden_size=1024,
+            neck_dim=768,
+            neck_layers=3,
+            neck_heads=8,
+            unfreeze_top_k_layers=8,
+            gradient_checkpointing=True,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=1.0,
+            sampler_temperature=0.35,
+            batch_size=16,
+            grad_accum=2,
+            epochs=12,
+            backbone_lr=2e-5,
+            head_lr=2.5e-4,
+            precision="bf16",
+            num_workers=4,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "l4_xl":
+        return STTConfig(
+            profile="l4_xl",
+            backbone_name="microsoft/wavlm-large",
+            hidden_size=1024,
+            neck_dim=768,
+            neck_layers=3,
+            neck_heads=8,
+            unfreeze_top_k_layers=6,
+            gradient_checkpointing=True,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=1.0,
+            sampler_temperature=0.35,
+            batch_size=8,
+            grad_accum=4,
+            epochs=10,
+            backbone_lr=2e-5,
+            head_lr=2.5e-4,
+            precision="bf16",
+            num_workers=2,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p in ("h100", "a100"):
         return STTConfig(
             profile="a100",
             batch_size=32,
@@ -245,7 +403,55 @@ def get_stt_config(profile: str = "auto") -> STTConfig:
 def get_tts_config(profile: str = "auto") -> TTSConfig:
     """Return TTSConfig tuned for the detected or requested GPU profile."""
     p = resolve_profile(profile)
-    if p == "a100":
+    if p == "h100_xl":
+        return TTSConfig(
+            profile="h100_xl",
+            d_model=768,
+            n_layers=16,
+            n_heads=12,
+            batch_size=64,
+            grad_accum=1,
+            epochs=30,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=4,
+            min_new_tokens=55,
+            repetition_penalty=1.05,
+            balance_conditions=True,
+        )
+    if p == "a100_xl":
+        return TTSConfig(
+            profile="a100_xl",
+            d_model=768,
+            n_layers=16,
+            n_heads=12,
+            batch_size=32,
+            grad_accum=2,
+            epochs=30,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=4,
+            min_new_tokens=55,
+            repetition_penalty=1.05,
+            balance_conditions=True,
+        )
+    if p == "l4_xl":
+        return TTSConfig(
+            profile="l4_xl",
+            d_model=640,
+            n_layers=12,
+            n_heads=10,
+            batch_size=24,
+            grad_accum=2,
+            epochs=25,
+            lr=2.5e-4,
+            precision="bf16",
+            num_workers=2,
+            min_new_tokens=55,
+            repetition_penalty=1.05,
+            balance_conditions=True,
+        )
+    if p in ("h100", "a100"):
         return TTSConfig(
             profile="a100",
             d_model=512,

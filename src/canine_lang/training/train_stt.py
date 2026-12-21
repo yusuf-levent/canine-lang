@@ -54,6 +54,38 @@ def _get_amp_dtype(precision: str, device: torch.device) -> Optional[torch.dtype
     return None
 
 
+class ModelEMA:
+    """Lightweight Exponential Moving Average tracker for smoother generalization."""
+
+    def __init__(self, model: torch.nn.Module, decay: float = 0.999) -> None:
+        self.decay = float(decay)
+        self.shadow: Dict[str, torch.Tensor] = {
+            k: v.detach().float().clone()
+            for k, v in model.state_dict().items()
+            if v.is_floating_point()
+        }
+
+    @torch.no_grad()
+    def update(self, model: torch.nn.Module) -> None:
+        d = self.decay
+        for k, v in model.state_dict().items():
+            if k in self.shadow:
+                self.shadow[k].mul_(d).add_(v.detach().float(), alpha=1.0 - d)
+
+    def apply_to(self, model: torch.nn.Module) -> Dict[str, torch.Tensor]:
+        backup: Dict[str, torch.Tensor] = {}
+        state = model.state_dict()
+        for k, s in self.shadow.items():
+            backup[k] = state[k].detach().clone()
+            state[k].copy_(s.to(dtype=state[k].dtype, device=state[k].device))
+        return backup
+
+    def restore(self, model: torch.nn.Module, backup: Dict[str, torch.Tensor]) -> None:
+        state = model.state_dict()
+        for k, b in backup.items():
+            state[k].copy_(b)
+
+
 @torch.no_grad()
 def evaluate_stt(
     model: CanineSTTModel,
@@ -161,7 +193,11 @@ def train_stt(
         neck_heads=cfg.neck_heads,
         dropout=cfg.dropout,
         unfreeze_top_k_layers=cfg.unfreeze_top_k_layers,
+        gradient_checkpointing=cfg.gradient_checkpointing,
+        label_smoothing=cfg.label_smoothing,
+        blank_penalty=cfg.blank_penalty,
     ).to(device)
+    ema = ModelEMA(model, decay=cfg.ema_decay) if cfg.ema_decay > 0.0 else None
 
     backbone_params = [p for n, p in model.named_parameters() if n.startswith("backbone.") and p.requires_grad]
     head_params = [p for n, p in model.named_parameters() if not n.startswith("backbone.") and p.requires_grad]
@@ -248,49 +284,80 @@ def train_stt(
                     optimizer.step()
                 scheduler.step()
                 optimizer.zero_grad(set_to_none=True)
+                if ema is not None:
+                    ema.update(model)
 
             running_loss += float(loss.detach().item())
             n_batches += 1
             pbar.set_postfix(loss=f"{loss_dict['loss_total']:.3f}")
 
         val_metrics = evaluate_stt(model, val_loader, device, amp_dtype=amp_dtype)
+        used_ema = False
+        ema_metrics: Optional[Dict[str, float]] = None
+        if ema is not None:
+            backup = ema.apply_to(model)
+            ema_metrics = evaluate_stt(model, val_loader, device, amp_dtype=amp_dtype)
+            if ema_metrics["composite_score"] >= val_metrics["composite_score"]:
+                used_ema = True
+            else:
+                ema.restore(model, backup)
+        chosen_metrics = ema_metrics if used_ema and ema_metrics is not None else val_metrics
         train_loss = running_loss / max(1, n_batches)
-        record = {"epoch": epoch, "train_loss": round(train_loss, 4), **val_metrics}
-        last_metrics = val_metrics
+        record = {"epoch": epoch, "train_loss": round(train_loss, 4), "used_ema": used_ema, **chosen_metrics}
+        last_metrics = chosen_metrics
 
         with history_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
         print(
             f"[STT Ep {epoch}/{cfg.epochs}] train_loss={train_loss:.4f} | "
-            f"mean_F1={val_metrics['mean_macro_f1']:.4f} | edbu_UER={val_metrics['edbu_uer']:.4f} | "
-            f"score={val_metrics['composite_score']:.4f}"
+            f"mean_F1={chosen_metrics['mean_macro_f1']:.4f} | edbu_UER={chosen_metrics['edbu_uer']:.4f} | "
+            f"score={chosen_metrics['composite_score']:.4f}{' (EMA)' if used_ema else ''}"
         )
 
-        ckpt_payload = {
-            "epoch": epoch,
-            "best_score": max(best_score, val_metrics["composite_score"]),
-            "config": cfg.to_dict(),
-            "metrics": val_metrics,
-            "model_state": model.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "scheduler_state": scheduler.state_dict(),
-        }
-        atomic_torch_save(ckpt_payload, latest_path)
-
-        if val_metrics["composite_score"] > best_score:
-            best_score = val_metrics["composite_score"]
+        # If we temporarily applied EMA for saving best, ensure latest holds the raw model weights
+        raw_state = model.state_dict()
+        if ema is not None and used_ema:
+            # Save EMA as best if improved, then restore raw for continued training
+            if chosen_metrics["composite_score"] > best_score:
+                best_score = chosen_metrics["composite_score"]
+                atomic_torch_save(
+                    {
+                        "epoch": epoch,
+                        "best_score": best_score,
+                        "config": cfg.to_dict(),
+                        "metrics": chosen_metrics,
+                        "model_state": model.state_dict(),
+                    },
+                    best_path,
+                )
+                print(f"  -> New best STT checkpoint saved (EMA, score={best_score:.4f})")
+            ema.restore(model, backup)
+            raw_state = model.state_dict()
+        elif chosen_metrics["composite_score"] > best_score:
+            best_score = chosen_metrics["composite_score"]
             atomic_torch_save(
                 {
                     "epoch": epoch,
                     "best_score": best_score,
                     "config": cfg.to_dict(),
-                    "metrics": val_metrics,
+                    "metrics": chosen_metrics,
                     "model_state": model.state_dict(),
                 },
                 best_path,
             )
             print(f"  -> New best STT checkpoint saved (score={best_score:.4f})")
+
+        ckpt_payload = {
+            "epoch": epoch,
+            "best_score": best_score,
+            "config": cfg.to_dict(),
+            "metrics": chosen_metrics,
+            "model_state": raw_state,
+            "optimizer_state": optimizer.state_dict(),
+            "scheduler_state": scheduler.state_dict(),
+        }
+        atomic_torch_save(ckpt_payload, latest_path)
 
     return {"best_score": best_score, "last_metrics": last_metrics, "best_ckpt": str(best_path)}
 
@@ -299,7 +366,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Train Multi-Task Canine STT model.")
     parser.add_argument("--manifest", type=str, required=True)
     parser.add_argument("--out-dir", type=str, required=True)
-    parser.add_argument("--profile", type=str, default="auto", choices=["auto", "a100", "l4", "t4", "cpu", "smoke"])
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default="auto",
+        choices=["auto", "h100", "a100", "l4", "t4", "cpu", "smoke", "h100_xl", "a100_xl", "l4_xl"],
+    )
     parser.add_argument("--backbone-type", type=str, default=None, choices=["wavlm", "dummy"])
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)

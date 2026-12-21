@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from tqdm import tqdm
 
 from canine_lang.audio_utils import save_audio
@@ -62,6 +62,31 @@ class CanineTokenDataset(Dataset):
             full_uncond_prob=self.full_uncond_prob if self.is_train else 0.0,
         )
         return torch.tensor(cond_ids, dtype=torch.long), delayed
+
+
+def build_tts_balanced_sampler(
+    records: Sequence[Dict[str, object]],
+    activity_boost: float = 3.5,
+    emotion_boost: float = 3.0,
+) -> Optional[WeightedRandomSampler]:
+    """Boost BpAE activity & EmotionalCanines records so CATVD doesn't drown out intent/emotion conditioning."""
+    if not records:
+        return None
+    weights: List[float] = []
+    for rec in records:
+        w = 1.0
+        if rec.get("activity"):
+            w = max(w, float(activity_boost))
+        if rec.get("arousal") or rec.get("valence"):
+            w = max(w, float(emotion_boost))
+        weights.append(w)
+    if len(set(weights)) <= 1:
+        return None
+    return WeightedRandomSampler(
+        weights=torch.tensor(weights, dtype=torch.double),
+        num_samples=len(records),
+        replacement=True,
+    )
 
 
 def collate_tts_batch(
@@ -158,10 +183,12 @@ def train_tts(
     )
 
     collate_fn = partial(collate_tts_batch, pad_cond_id=vocab.pad_id, max_seq_len=cfg.max_seq_len)
+    sampler = build_tts_balanced_sampler(train_records) if cfg.balance_conditions else None
     train_loader = DataLoader(
         train_ds,
         batch_size=cfg.batch_size,
-        shuffle=True,
+        shuffle=(sampler is None),
+        sampler=sampler,
         num_workers=cfg.num_workers,
         pin_memory=(device.type == "cuda"),
         collate_fn=collate_fn,
@@ -300,7 +327,14 @@ def train_tts(
                 sample_meta = {"breed": "husky", "activity": "playing with human", "arousal": "high", "valence": "positive"}
                 c_ids = torch.tensor(vocab.encode_condition(sample_meta), dtype=torch.long, device=device)
                 u_ids = torch.tensor(vocab.unconditional_ids(), dtype=torch.long, device=device)
-                gen_codes = model.generate(c_ids, u_ids, max_new_tokens=150, cfg_scale=2.0)
+                gen_codes = model.generate(
+                    c_ids,
+                    u_ids,
+                    max_new_tokens=150,
+                    min_new_tokens=cfg.min_new_tokens,
+                    cfg_scale=2.0,
+                    repetition_penalty=cfg.repetition_penalty,
+                )
                 wav = codec.decode_codes(gen_codes)
                 save_audio(out / "samples" / f"epoch_{epoch:02d}_husky_play.wav", wav, sr=24000)
             except Exception as exc:
@@ -313,7 +347,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Train Conditional CanineCodecLM (TTS).")
     parser.add_argument("--tokens-dir", type=str, required=True)
     parser.add_argument("--out-dir", type=str, required=True)
-    parser.add_argument("--profile", type=str, default="auto", choices=["auto", "a100", "l4", "t4", "cpu", "smoke"])
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default="auto",
+        choices=["auto", "h100", "a100", "l4", "t4", "cpu", "smoke", "h100_xl", "a100_xl", "l4_xl"],
+    )
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--resume", action="store_true")

@@ -141,7 +141,8 @@ def analyze_video(
             mm_only = None
             if mm_model is not None and v_feats_full.shape[0] > 0:
                 dummy_a = np.zeros((max(4, int(round(window_sec * 10))), mm_model.audio_dim), dtype=np.float32)
-                mm_only = mm_model.predict_multimodal(dummy_a, vision_feats=v_feats_full[:8], device=device)
+                zs_only = vision_extractor.zero_shot_behavior_probs(v_feats_full[:8]) if vision_extractor is not None else None
+                mm_only = mm_model.predict_multimodal(dummy_a, vision_feats=v_feats_full[:8], zero_shot_probs=zs_only, device=device)
             return {
                 "has_audio": False,
                 "motion_mean": round(mean_motion, 4),
@@ -184,11 +185,20 @@ def analyze_video(
         if mm_model is not None:
             a_feats = extract_audio_backbone_feats(seg_wav, stt_model, target_steps=a_steps, device=device)
             v_win = None
+            zs_win = None
             if v_ts.size > 0:
                 vm = (v_ts >= t0) & (v_ts <= t1)
                 if vm.any():
-                    v_win = _pool_sequence(v_feats_full[vm], v_steps)
-            mm_seg = mm_model.predict_multimodal(a_feats, vision_feats=v_win, device=device)
+                    raw_v = v_feats_full[vm]
+                    v_win = _pool_sequence(raw_v, v_steps)
+                    if vision_extractor is not None:
+                        zs_win = vision_extractor.zero_shot_behavior_probs(raw_v)
+            mm_seg = mm_model.predict_multimodal(
+                a_feats,
+                vision_feats=v_win,
+                zero_shot_probs=zs_win,
+                device=device,
+            )
             seg_entry["behaviors"] = mm_seg["top_behaviors"]
             seg_entry["av_alignment"] = mm_seg["audio_vision_alignment"]
         segments.append(seg_entry)
@@ -201,8 +211,16 @@ def analyze_video(
     summary_tr = f"{global_pred['summary_tr']}\n\n{fusion_note}"
     if mm_model is not None:
         ga = extract_audio_backbone_feats(global_wav, stt_model, target_steps=a_steps, device=device)
-        gv = _pool_sequence(v_feats_full[v_ts <= window_sec], v_steps) if (v_ts.size > 0 and (v_ts <= window_sec).any()) else None
-        mm_global = mm_model.predict_multimodal(ga, vision_feats=gv, stt_pred=global_pred, device=device)
+        raw_gv = v_feats_full[v_ts <= window_sec] if (v_ts.size > 0 and (v_ts <= window_sec).any()) else None
+        gv = _pool_sequence(raw_gv, v_steps) if raw_gv is not None else None
+        zs_global = vision_extractor.zero_shot_behavior_probs(raw_gv) if (vision_extractor is not None and raw_gv is not None) else None
+        mm_global = mm_model.predict_multimodal(
+            ga,
+            vision_feats=gv,
+            stt_pred=global_pred,
+            zero_shot_probs=zs_global,
+            device=device,
+        )
         summary_tr = f"{mm_global['summary_tr']}\n\n{fusion_note}"
 
     return {

@@ -354,12 +354,13 @@ class CanineCodecLM(nn.Module):
         cond_ids: torch.Tensor,
         uncond_ids: Optional[torch.Tensor] = None,
         max_new_tokens: int = 225,
-        min_new_tokens: int = 12,
+        min_new_tokens: int = 55,
         temperature: float = 0.9,
         top_p: float = 0.92,
         cfg_scale: float = 2.0,
+        repetition_penalty: float = 1.05,
     ) -> torch.Tensor:
-        """Autoregressively generate delayed codes with CFG and revert to `[K, T]`."""
+        """Autoregressively generate delayed codes with CFG, min_new_tokens, and repetition penalty."""
         self.eval()
         if cond_ids.ndim == 1:
             cond_ids = cond_ids.unsqueeze(0)
@@ -368,13 +369,13 @@ class CanineCodecLM(nn.Module):
         max_steps = min(max_new_tokens, self.max_seq_len - p_len)
         if max_steps <= self.num_codebooks + 2:
             return torch.empty((self.num_codebooks, 0), dtype=torch.long, device=device)
+        effective_min = min(int(min_new_tokens), max(2, max_steps - self.num_codebooks - 2))
 
         use_cfg = uncond_ids is not None and cfg_scale > 1.0
         if use_cfg:
             assert uncond_ids is not None
             if uncond_ids.ndim == 1:
                 uncond_ids = uncond_ids.unsqueeze(0)
-            # Align prefix length by left-padding shorter sequence? Better: pad right with pad_id (0)
             if uncond_ids.shape[1] < p_len:
                 pad_n = p_len - uncond_ids.shape[1]
                 uncond_ids = F.pad(uncond_ids, (0, pad_n), value=0)
@@ -384,6 +385,7 @@ class CanineCodecLM(nn.Module):
         # Start with single BOS token per codebook (position 0 in delayed layout)
         seq = torch.full((1, self.num_codebooks, 1), BOS_TOKEN, dtype=torch.long, device=device)
         eos_pos: Optional[int] = None
+        recent_cb0: List[int] = []
 
         for step in range(1, max_steps):
             logits_c = self.forward(cond_ids, seq)[:, :, -1, :].float()  # (1, K, V)
@@ -411,13 +413,25 @@ class CanineCodecLM(nn.Module):
                 # Never emit PAD or BOS during content generation
                 step_logits[PAD_TOKEN] = -1e9
                 step_logits[BOS_TOKEN] = -1e9
-                if k > 0 or step <= min_new_tokens:
+                if k > 0 or step <= effective_min:
                     step_logits[EOS_TOKEN] = -1e9
+
+                # Light repetition penalty on recent codebook-0 tokens to avoid stuttering loops
+                if k == 0 and repetition_penalty > 1.0 and recent_cb0:
+                    for prev_tok in set(recent_cb0[-16:]):
+                        if 0 <= prev_tok < CODEBOOK_SIZE:
+                            if step_logits[prev_tok] > 0:
+                                step_logits[prev_tok] = step_logits[prev_tok] / repetition_penalty
+                            else:
+                                step_logits[prev_tok] = step_logits[prev_tok] * repetition_penalty
 
                 tok = _sample_top_p(step_logits, temperature=temperature, top_p=top_p)
                 next_tokens[0, k, 0] = tok
-                if k == 0 and tok == EOS_TOKEN and eos_pos is None:
-                    eos_pos = step
+                if k == 0:
+                    if tok == EOS_TOKEN and eos_pos is None:
+                        eos_pos = step
+                    elif 0 <= tok < CODEBOOK_SIZE:
+                        recent_cb0.append(tok)
 
             seq = torch.cat([seq, next_tokens], dim=-1)
             if eos_pos is not None and step >= eos_pos + self.num_codebooks:

@@ -39,6 +39,8 @@ def load_stt_from_checkpoint(ckpt_path: str | Path, device: str = "cpu") -> Cani
         neck_heads=int(cfg.get("neck_heads", 8)),
         dropout=float(cfg.get("dropout", 0.2)),
         unfreeze_top_k_layers=0,
+        label_smoothing=float(cfg.get("label_smoothing", 0.0)),
+        blank_penalty=float(cfg.get("blank_penalty", 0.0)),
     )
     model.load_state_dict(ckpt["model_state"])
     model.to(device)
@@ -75,6 +77,8 @@ def run_roundtrip_eval(
     prompts: Optional[List[Dict[str, str]]] = None,
     cfg_scale: float = 2.0,
     max_new_tokens: int = 180,
+    min_new_tokens: int = 55,
+    repetition_penalty: float = 1.05,
     device: str = "cpu",
 ) -> Dict[str, object]:
     """Generate synthetic dog vocalizations from target prompts and verify via STT."""
@@ -92,7 +96,9 @@ def run_roundtrip_eval(
             cond_ids=cond_ids,
             uncond_ids=uncond_ids,
             max_new_tokens=max_new_tokens,
+            min_new_tokens=min_new_tokens,
             cfg_scale=cfg_scale,
+            repetition_penalty=repetition_penalty,
         )
         wav = codec.decode_codes(codes)
         wav_path = gallery_dir / f"{p['name']}.wav"
@@ -173,6 +179,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             codec=codec,
             out_dir=out,
             cfg_scale=args.cfg_scale,
+            min_new_tokens=int(tts_cfg.get("min_new_tokens", 55)),
+            repetition_penalty=float(tts_cfg.get("repetition_penalty", 1.05)),
             device=device,
         )
         print(f"[roundtrip match_rate] {rt['match_rate']}")

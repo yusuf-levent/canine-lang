@@ -178,6 +178,7 @@ def _parse_catvd(
     catvd_dir: Path,
     max_dogs: Optional[int] = None,
     use_barkunits: bool = False,
+    include_both: bool = False,
     seed: int = 42,
     val_ratio: float = 0.10,
     test_ratio: float = 0.10,
@@ -193,7 +194,10 @@ def _parse_catvd(
         meta = meta[meta["dog_id"].astype(str).isin(keep_dogs)].copy()
 
     rows: List[Dict[str, object]] = []
-    if not use_barkunits:
+    want_seqs = include_both or (not use_barkunits)
+    want_units = include_both or use_barkunits
+
+    if want_seqs:
         # Group by parent barkseq when audio exists; concatenate child EDBU transcripts in time order.
         has_seq = meta[meta.get("has_barkseq_audio", 1).astype(int) == 1].copy()
         if "sub_bark_start_seconds" in has_seq.columns:
@@ -230,7 +234,7 @@ def _parse_catvd(
                     "edbu_full": full_tokens if full_tokens else None,
                 }
             )
-    else:
+    if want_units:
         for _, row in meta.iterrows():
             audio_file = (catvd_dir / str(row["barkunit_audio"])).resolve()
             if not audio_file.exists():
@@ -260,6 +264,7 @@ def _parse_catvd(
             )
 
     df = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
+    # Single shared dog_id-disjoint split guarantees ZERO leakage across Barkseqs and Bark Units!
     return split_catvd_by_dog_id(df, val_ratio=val_ratio, test_ratio=test_ratio, seed=seed)
 
 
@@ -414,6 +419,7 @@ def build_manifest_from_local(
     out_dir: Optional[Path] = None,
     max_catvd_dogs: Optional[int] = None,
     use_barkunits: bool = False,
+    include_both_catvd: bool = False,
     seed: int = 42,
     val_ratio: float = 0.10,
     test_ratio: float = 0.10,
@@ -426,6 +432,7 @@ def build_manifest_from_local(
                 Path(catvd_dir),
                 max_dogs=max_catvd_dogs,
                 use_barkunits=use_barkunits,
+                include_both=include_both_catvd,
                 seed=seed,
                 val_ratio=val_ratio,
                 test_ratio=test_ratio,
@@ -549,6 +556,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--data-dir", type=str, default="/content/data")
     parser.add_argument("--include-barkunits", action="store_true", help="Also extract CATVD Bark Unit tar shards.")
     parser.add_argument("--use-barkunits", action="store_true", help="Use Bark Units instead of parent Barkseqs.")
+    parser.add_argument("--include-both-catvd", action="store_true", help="Include BOTH Bark Units and Barkseqs with shared dog_id split.")
     parser.add_argument("--max-catvd-dogs", type=int, default=None, help="Limit number of CATVD dogs (for fast tests).")
     parser.add_argument("--skip-catvd", action="store_true")
     parser.add_argument("--skip-bpae", action="store_true")
@@ -559,7 +567,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     data_dir = Path(args.data_dir)
     paths = download_all_datasets(
         data_dir=data_dir,
-        include_barkunits=args.include_barkunits or args.use_barkunits,
+        include_barkunits=args.include_barkunits or args.use_barkunits or args.include_both_catvd,
         skip_catvd=args.skip_catvd,
         skip_bpae=args.skip_bpae,
         skip_emotion=args.skip_emotion,
@@ -571,6 +579,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         out_dir=data_dir,
         max_catvd_dogs=args.max_catvd_dogs,
         use_barkunits=args.use_barkunits,
+        include_both_catvd=args.include_both_catvd,
         seed=args.seed,
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))

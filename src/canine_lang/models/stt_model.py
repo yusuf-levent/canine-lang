@@ -113,12 +113,17 @@ class CanineSTTModel(nn.Module):
         neck_heads: int = 8,
         dropout: float = 0.2,
         unfreeze_top_k_layers: int = 4,
+        gradient_checkpointing: bool = False,
+        label_smoothing: float = 0.0,
+        blank_penalty: float = 0.0,
     ) -> None:
         super().__init__()
         self.backbone_name = backbone_name
         self.backbone_type = backbone_type
         self.hidden_size = hidden_size
         self.neck_dim = neck_dim
+        self.label_smoothing = float(label_smoothing)
+        self.blank_penalty = float(blank_penalty)
 
         if backbone_type == "dummy":
             self.backbone = DummyAudioBackbone(hidden_size=hidden_size, num_hidden_layers=12)
@@ -129,6 +134,8 @@ class CanineSTTModel(nn.Module):
             self.backbone = WavLMModel.from_pretrained(backbone_name)
             # Prevent WavLM layerdrop from dropping hidden states during training
             self.backbone.config.layerdrop = 0.0
+            if gradient_checkpointing and hasattr(self.backbone, "gradient_checkpointing_enable"):
+                self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
             self.hidden_size = int(self.backbone.config.hidden_size)
             num_states = int(self.backbone.config.num_hidden_layers) + 1
             self._configure_backbone_freezing(unfreeze_top_k_layers)
@@ -272,7 +279,12 @@ class CanineSTTModel(nn.Module):
                 cw = None
                 if class_weights and class_weights.get(head_name) is not None:
                     cw = class_weights[head_name].to(device)  # type: ignore[union-attr]
-                loss = F.cross_entropy(logits[valid].float(), targets[valid], weight=cw)
+                loss = F.cross_entropy(
+                    logits[valid].float(),
+                    targets[valid],
+                    weight=cw,
+                    label_smoothing=self.label_smoothing,
+                )
                 w = float(weights.get(head_name, 1.0))
                 total_loss = total_loss + w * loss
                 metrics[f"loss_{head_name}"] = float(loss.detach().item())
@@ -312,9 +324,23 @@ class CanineSTTModel(nn.Module):
         waveform: np.ndarray,
         sr: int = 16000,
         device: str = "cpu",
+        blank_penalty: Optional[float] = None,
     ) -> Dict[str, object]:
         self.eval()
         wav = resample_audio(np.asarray(waveform, dtype=np.float32), sr, 16000)
+        # Light active-audio trimming on longer real-world clips to reduce silence blank collapse
+        if wav.shape[0] > 16000:
+            win = 800  # 50 ms
+            n_wins = wav.shape[0] // win
+            if n_wins >= 4:
+                rms = np.sqrt(np.mean(wav[: n_wins * win].reshape(n_wins, win) ** 2, axis=1) + 1e-12)
+                peak_rms = float(np.max(rms))
+                active = np.where(rms > 0.10 * peak_rms)[0]
+                if active.size > 0:
+                    s = max(0, int(active[0]) * win - 1600)
+                    e = min(wav.shape[0], int(active[-1] + 1) * win + 1600)
+                    if e - s >= 3200:
+                        wav = wav[s:e]
         if wav.shape[0] < 640:
             wav = np.pad(wav, (0, 640 - wav.shape[0]))
         wav_t = torch.from_numpy(wav).unsqueeze(0).to(device)
@@ -322,7 +348,8 @@ class CanineSTTModel(nn.Module):
         len_t = torch.tensor([wav.shape[0]], dtype=torch.long, device=device)
 
         outputs = self.forward(wav_t, attention_mask=mask_t, waveform_lengths=len_t)
-        edbu_tokens = decode_ctc_greedy(outputs["edbu_logits"], outputs["frame_lengths"])[0]
+        bp = self.blank_penalty if blank_penalty is None else float(blank_penalty)
+        edbu_tokens = decode_ctc_greedy(outputs["edbu_logits"], outputs["frame_lengths"], blank_penalty=bp)[0]
 
         result: Dict[str, object] = {"edbu_tokens": edbu_tokens}
         for head_name, labels in HEAD_LABELS.items():
@@ -338,9 +365,21 @@ class CanineSTTModel(nn.Module):
         return result
 
 
-def decode_ctc_greedy(logits: torch.Tensor, lengths: torch.Tensor) -> List[List[int]]:
-    """Collapse consecutive duplicates and strip CTC blank tokens."""
-    preds = torch.argmax(logits, dim=-1).cpu().tolist()
+def decode_ctc_greedy(
+    logits: torch.Tensor,
+    lengths: torch.Tensor,
+    blank_penalty: float = 0.0,
+) -> List[List[int]]:
+    """Collapse consecutive duplicates and strip CTC blank tokens.
+
+    When `blank_penalty > 0`, subtracts penalty from the blank logit prior to argmax
+    to prevent blank collapse on noisy real-world recordings.
+    """
+    adj = logits
+    if blank_penalty > 0.0:
+        adj = logits.clone()
+        adj[..., CTC_BLANK_ID] = adj[..., CTC_BLANK_ID] - float(blank_penalty)
+    preds = torch.argmax(adj, dim=-1).cpu().tolist()
     lens = lengths.cpu().tolist()
     decoded: List[List[int]] = []
     for seq, n in zip(preds, lens):

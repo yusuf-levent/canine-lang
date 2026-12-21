@@ -1,6 +1,7 @@
 # Data & training artifacts (root-anchored so src/canine_lang/data/ is tracked!)
 /data/
 /runs/
+/runs_v2/
 /checkpoints/
 /outputs/
 *.wav

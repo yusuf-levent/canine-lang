@@ -54,7 +54,7 @@ def build_app(
             bandwidth=float(tts_cfg.get("bandwidth", 3.0)),
             device=dev,
         )
-        tts_bundle = (tts_model, vocab, codec)
+        tts_bundle = (tts_model, vocab, codec, tts_cfg)
 
     def _predict_audio(audio_input):
         if audio_input is None:
@@ -86,7 +86,7 @@ def build_app(
     def _synthesize(breed, age_group, activity, arousal, valence, edbu_text, cfg_scale, temperature, max_sec):
         if tts_bundle is None:
             return None, "TTS checkpoint yüklenmedi."
-        tts_model, vocab, codec = tts_bundle
+        tts_model, vocab, codec, tts_cfg = tts_bundle
         meta = {
             "breed": breed,
             "age_group": age_group,
@@ -102,8 +102,10 @@ def build_app(
             cond_ids=c_ids,
             uncond_ids=u_ids,
             max_new_tokens=max_tokens,
+            min_new_tokens=int(tts_cfg.get("min_new_tokens", 55)),
             temperature=float(temperature),
             cfg_scale=float(cfg_scale),
+            repetition_penalty=float(tts_cfg.get("repetition_penalty", 1.05)),
         )
         wav = codec.decode_codes(codes)
         check = stt_model.predict_waveform(wav, sr=codec.sample_rate, device=dev)
