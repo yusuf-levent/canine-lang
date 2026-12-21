@@ -372,8 +372,20 @@ def get_stt_config(profile: str = "auto") -> STTConfig:
             grad_accum=4,
             epochs=12,
             unfreeze_top_k_layers=2,
+            label_smoothing=0.05,
+            blank_penalty=1.0,
+            sampler_temperature=0.35,
             precision="fp16",
             num_workers=2,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
         )
     if p == "smoke":
         return STTConfig(
@@ -482,11 +494,14 @@ def get_tts_config(profile: str = "auto") -> TTSConfig:
             d_model=384,
             n_layers=6,
             n_heads=6,
-            batch_size=16,
-            grad_accum=2,
+            batch_size=32,
+            grad_accum=1,
             epochs=20,
             precision="fp16",
             num_workers=2,
+            balance_conditions=True,
+            min_new_tokens=55,
+            repetition_penalty=1.05,
         )
     if p == "smoke":
         return TTSConfig(

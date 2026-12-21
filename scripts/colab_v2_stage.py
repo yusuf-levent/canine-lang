@@ -136,6 +136,16 @@ def main() -> None:
             cmd += ["--epochs", epochs]
         _run(cmd)
 
+    elif stage == "discover":
+        if not (RUNS_DIR / "discovery" / "discovery_metrics.json").exists():
+            _run([
+                "canine-discover",
+                "--manifest", str(DATA_DIR / "manifest.csv"),
+                "--out-dir", str(RUNS_DIR / "discovery"),
+                "--max-samples", "3000",
+                "--batch-size", "32",
+            ])
+
     elif stage == "eval":
         cmd = [
             "canine-eval",

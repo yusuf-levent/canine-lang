@@ -35,6 +35,8 @@ def build_app(
 
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     stt_model = load_stt_from_checkpoint(stt_ckpt, device=dev)
+    if stt_model.blank_penalty == 0.0:
+        stt_model.blank_penalty = 1.0
 
     mm_model = None
     vision_ext = None
@@ -138,7 +140,7 @@ def build_app(
     with gr.Blocks(title="CanineLang — Köpek Dili STT & TTS") as demo:
         gr.Markdown(
             "# 🐕 CanineLang — Çok Görevli Köpek Sesi Anlama (STT), Üretme (TTS) & SSL Keşfi\n"
-            "WavLM-Base+ + EDBU CTC + 6 Başlık | EnCodec 24 kHz + Delay-Pattern Decoder Transformer"
+            "v2 (WavLM + EDBU CTC + 6 Başlık | SigLIP Video Grounding | Dengelenmiş EnCodec 24 kHz TTS)"
         )
 
         with gr.Tab("1. Köpek STT (Ses & Video Çevirmeni)"):
@@ -150,7 +152,7 @@ def build_app(
             audio_btn = gr.Button("Sesi Analiz Et", variant="primary")
             audio_btn.click(_predict_audio, inputs=[audio_in], outputs=[stt_text, stt_probs])
 
-            gr.Markdown("### 🎥 Çok Modlu Video Analizi (Ses + RGB Görüntü CLIP + 3D İskeletle Eğitilmiş Model)")
+            gr.Markdown("### 🎥 Çok Modlu Video Analizi (Ses + SigLIP Zero-Shot Görüntü & Hareket Analizi)")
             video_in = gr.Video(label="Köpek Videosu")
             video_btn = gr.Button("Videoyu Analiz Et", variant="primary")
             with gr.Row():
