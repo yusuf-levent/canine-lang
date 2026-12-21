@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from canine_lang.audio_utils import load_audio
+from canine_lang.constants import INTERACTION_BEHAVIOR_LABELS, format_multimodal_tr
 from canine_lang.models.multimodal_model import CanineMultimodalModel, VisionFeatureExtractor
 from canine_lang.models.stt_model import CanineSTTModel
 from canine_lang.training.extract_mm_features import _pool_sequence, extract_audio_backbone_feats
@@ -126,10 +127,10 @@ def analyze_video(
     mean_motion = float(np.mean(motion)) if motion.size else 0.0
     peak_motion = float(np.max(motion)) if motion.size else 0.0
 
-    # Pre-extract CLIP/dummy RGB features if trained multimodal model is active
+    # Pre-extract CLIP/SigLIP RGB features if either trained mm_model OR zero-shot vision_extractor is active
     v_ts = np.zeros(0, dtype=np.float32)
-    v_feats_full = np.zeros((0, 512), dtype=np.float32)
-    if mm_model is not None and vision_extractor is not None:
+    v_feats_full = np.zeros((0, 768), dtype=np.float32)
+    if vision_extractor is not None:
         v_ts, v_feats_full = vision_extractor.extract_video_features(
             video_path, target_fps=video_fps, max_seconds=60.0
         )
@@ -201,6 +202,13 @@ def analyze_video(
             )
             seg_entry["behaviors"] = mm_seg["top_behaviors"]
             seg_entry["av_alignment"] = mm_seg["audio_vision_alignment"]
+        elif vision_extractor is not None and v_ts.size > 0:
+            vm = (v_ts >= t0) & (v_ts <= t1)
+            if vm.any():
+                zs_win = vision_extractor.zero_shot_behavior_probs(v_feats_full[vm])
+                if zs_win is not None:
+                    ranked_zs = sorted(zs_win.items(), key=lambda kv: -kv[1])
+                    seg_entry["behaviors"] = [{"label": k, "prob": round(v, 4)} for k, v in ranked_zs[:3]]
         segments.append(seg_entry)
 
     global_wav = wav[: min(len(wav), int(round(window_sec * 16000)))]
@@ -222,6 +230,17 @@ def analyze_video(
             device=device,
         )
         summary_tr = f"{mm_global['summary_tr']}\n\n{fusion_note}"
+    elif vision_extractor is not None and v_feats_full.shape[0] > 0:
+        zs_global = vision_extractor.zero_shot_behavior_probs(v_feats_full)
+        if zs_global is not None:
+            ranked_zs = sorted(zs_global.items(), key=lambda kv: -kv[1])
+            mm_global = {
+                "active_modalities": ["audio", "siglip_zero_shot"],
+                "behavior_probs": zs_global,
+                "top_behaviors": [{"label": k, "prob": round(v, 4)} for k, v in ranked_zs[:4]],
+            }
+            mm_global["summary_tr"] = format_multimodal_tr(mm_global, stt_pred=global_pred)
+            summary_tr = f"{mm_global['summary_tr']}\n\n{fusion_note}"
 
     return {
         "has_audio": True,

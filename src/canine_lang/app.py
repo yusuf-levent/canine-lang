@@ -41,10 +41,20 @@ def build_app(
     if mm_ckpt and Path(mm_ckpt).exists():
         mm_model, mm_cfg = load_multimodal_from_checkpoint(mm_ckpt, device=dev)
         vision_ext = VisionFeatureExtractor(
-            model_name=str(mm_cfg.get("clip_model_name", "openai/clip-vit-base-patch32")),
-            vision_type=str(mm_cfg.get("vision_type", "clip")),
+            model_name=str(mm_cfg.get("clip_model_name", "google/siglip-base-patch16-224")),
+            vision_type=str(mm_cfg.get("vision_type", "siglip")),
             device=dev,
         )
+    else:
+        # Even without InterPet4D mocap checkpoint, enable calibrated SigLIP zero-shot video grounding!
+        try:
+            vision_ext = VisionFeatureExtractor(
+                model_name="google/siglip-base-patch16-224",
+                vision_type="siglip",
+                device=dev,
+            )
+        except Exception as exc:
+            print(f"[warn] SigLIP zero-shot vision loader skipped: {exc}")
 
     tts_bundle = None
     if tts_ckpt and Path(tts_ckpt).exists():
