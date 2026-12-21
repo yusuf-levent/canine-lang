@@ -14,9 +14,19 @@ RUNS_DIR = Path("/content/runs_v2")
 
 def _run(cmd: list[str]) -> None:
     print(f"[stage] $ {' '.join(cmd)}", flush=True)
-    res = subprocess.run(cmd, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"Command failed (rc={res.returncode}): {' '.join(cmd)}")
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(f"Command failed (rc={rc}): {' '.join(cmd)}")
 
 
 def _detect_xl_profile() -> str:
@@ -136,6 +146,23 @@ def main() -> None:
         tts_best = RUNS_DIR / "tts" / "best.pt"
         if tts_best.exists():
             cmd += ["--tts-ckpt", str(tts_best)]
+        _run(cmd)
+
+    elif stage == "serve":
+        cmd = [
+            "canine-app",
+            "--stt-ckpt", str(RUNS_DIR / "stt" / "best.pt"),
+            "--share",
+        ]
+        mm_best = RUNS_DIR / "mm" / "best.pt"
+        tts_best = RUNS_DIR / "tts" / "best.pt"
+        disc_dir = RUNS_DIR / "discovery"
+        if mm_best.exists():
+            cmd += ["--mm-ckpt", str(mm_best)]
+        if tts_best.exists():
+            cmd += ["--tts-ckpt", str(tts_best)]
+        if disc_dir.exists():
+            cmd += ["--discovery-dir", str(disc_dir)]
         _run(cmd)
 
     else:

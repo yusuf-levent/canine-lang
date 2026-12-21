@@ -234,15 +234,18 @@ def train_stt(
     best_path = out / "best.pt"
     history_path = out / "history.jsonl"
 
-    if resume and latest_path.exists():
-        print(f"[resume] Loading checkpoint from {latest_path}")
-        ckpt = torch.load(latest_path, map_location=device, weights_only=False)
+    resume_path = latest_path if latest_path.exists() else (best_path if best_path.exists() else None)
+    if resume and resume_path is not None:
+        print(f"[resume] Loading checkpoint from {resume_path}", flush=True)
+        ckpt = torch.load(resume_path, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state"])
-        optimizer.load_state_dict(ckpt["optimizer_state"])
-        scheduler.load_state_dict(ckpt["scheduler_state"])
+        if "optimizer_state" in ckpt:
+            optimizer.load_state_dict(ckpt["optimizer_state"])
+        if "scheduler_state" in ckpt:
+            scheduler.load_state_dict(ckpt["scheduler_state"])
         start_epoch = int(ckpt["epoch"]) + 1
         best_score = float(ckpt.get("best_score", -1.0))
-        print(f"[resume] Resuming from epoch {start_epoch}, best_score={best_score:.4f}")
+        print(f"[resume] Resuming from epoch {start_epoch}, best_score={best_score:.4f}", flush=True)
 
     (out / "config.json").write_text(json.dumps(cfg.to_dict(), indent=2), encoding="utf-8")
 
