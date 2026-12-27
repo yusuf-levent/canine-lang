@@ -37,6 +37,7 @@ canine-train-tts = "canine_lang.training.train_tts:main"
 canine-extract-mm = "canine_lang.training.extract_mm_features:main"
 canine-train-mm = "canine_lang.training.train_multimodal:main"
 canine-eval = "canine_lang.evaluation.evaluate:main"
+canine-paper-tables = "canine_lang.evaluation.paper_tables:main"
 canine-app = "canine_lang.app:main"
 
 [tool.setuptools.packages.find]

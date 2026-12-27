@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset, WeightedRandomSampler
 
-from canine_lang.audio_utils import load_audio
+from canine_lang.audio_utils import get_audio_duration, load_audio
 from canine_lang.constants import HEAD_TO_ID, parse_edbu_sequence
 
 
@@ -23,12 +23,16 @@ class CanineSTTDataset(Dataset):
         max_duration_sec: float = 6.0,
         is_train: bool = True,
         seed: int = 42,
+        mask_edbu_on_crop: bool = True,
+        edbu_field: str = "edbu_collapsed",
     ) -> None:
         self.df = df.reset_index(drop=True)
         self.target_sr = int(target_sr)
         self.max_duration_sec = float(max_duration_sec)
         self.is_train = bool(is_train)
         self.seed = int(seed)
+        self.mask_edbu_on_crop = bool(mask_edbu_on_crop)
+        self.edbu_field = str(edbu_field)
 
     def __len__(self) -> int:
         return len(self.df)
@@ -61,6 +65,14 @@ class CanineSTTDataset(Dataset):
     def __getitem__(self, idx: int) -> Dict[str, object]:
         row = self.df.iloc[idx]
         rng = np.random.default_rng() if self.is_train else np.random.default_rng(self.seed + idx)
+        raw_dur_val = row.get("duration_sec")
+        orig_dur = float(raw_dur_val) if raw_dur_val is not None and not pd.isna(raw_dur_val) else 0.0
+        if orig_dur <= 0.0:
+            orig_dur = get_audio_duration(row["audio_path"])
+
+        was_cropped = bool(
+            self.max_duration_sec > 0.0 and orig_dur > (self.max_duration_sec + 0.05)
+        )
         wav = load_audio(
             row["audio_path"],
             target_sr=self.target_sr,
@@ -76,12 +88,22 @@ class CanineSTTDataset(Dataset):
         if wav.shape[0] < 640:
             wav = np.pad(wav, (0, 640 - wav.shape[0]))
 
+        if was_cropped and self.mask_edbu_on_crop:
+            edbu_ids: List[int] = []
+        else:
+            edbu_ids = parse_edbu_sequence(row.get(self.edbu_field))
+
+        gran_raw = row.get("catvd_granularity")
+        granularity = "" if gran_raw is None or pd.isna(gran_raw) else str(gran_raw).strip()
+
         item: Dict[str, object] = {
             "sample_id": str(row.get("sample_id", idx)),
             "dataset": str(row.get("dataset", "unknown")),
+            "granularity": granularity,
+            "was_cropped": was_cropped,
             "waveform": torch.from_numpy(wav),
             "waveform_len": int(wav.shape[0]),
-            "edbu_ids": parse_edbu_sequence(row.get("edbu_collapsed")),
+            "edbu_ids": edbu_ids,
         }
         for head in HEAD_TO_ID:
             item[head] = self._label_id(head, row.get(head))
@@ -115,6 +137,7 @@ def collate_stt_batch(batch: Sequence[Dict[str, object]]) -> Dict[str, object]:
     out: Dict[str, object] = {
         "sample_ids": [str(b["sample_id"]) for b in batch],
         "datasets": [str(b["dataset"]) for b in batch],
+        "granularities": [str(b.get("granularity", "")) for b in batch],
         "waveforms": waveforms,
         "attention_mask": attention_mask,
         "waveform_lengths": lengths,

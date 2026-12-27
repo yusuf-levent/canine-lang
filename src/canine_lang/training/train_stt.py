@@ -25,7 +25,12 @@ from canine_lang.data.dataset import (
     collate_stt_batch,
     compute_class_weights,
 )
-from canine_lang.models.stt_model import CanineSTTModel, compute_uer, decode_ctc_greedy
+from canine_lang.models.stt_model import (
+    CanineSTTModel,
+    compute_uer,
+    decode_ctc_beam,
+    decode_ctc_greedy,
+)
 
 
 def seed_everything(seed: int) -> None:
@@ -92,12 +97,21 @@ def evaluate_stt(
     loader: DataLoader,
     device: torch.device,
     amp_dtype: Optional[torch.dtype] = None,
-) -> Dict[str, float]:
+    decode_mode: str = "greedy",
+    beam_width: int = 10,
+    blank_penalty: Optional[float] = None,
+    return_predictions: bool = False,
+) -> Dict[str, object]:
     model.eval()
+    active_heads = list(getattr(model, "active_heads", HEAD_NUM_CLASSES.keys()))
+    enable_edbu = bool(getattr(model, "enable_edbu_ctc", True))
+    bp = float(getattr(model, "blank_penalty", 0.0)) if blank_penalty is None else float(blank_penalty)
+
     preds: Dict[str, List[int]] = {h: [] for h in HEAD_NUM_CLASSES}
     trues: Dict[str, List[int]] = {h: [] for h in HEAD_NUM_CLASSES}
     edbu_preds: List[List[int]] = []
     edbu_refs: List[List[int]] = []
+    pred_records: List[Dict[str, object]] = []
 
     for batch in loader:
         wavs = batch["waveforms"].to(device)
@@ -106,23 +120,62 @@ def evaluate_stt(
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
             outputs = model(wavs, attention_mask=mask, waveform_lengths=lens)
 
-        for head in HEAD_NUM_CLASSES:
+        batch_head_preds: Dict[str, np.ndarray] = {}
+        for head in active_heads:
             tgt = batch[head].numpy()
             pred = torch.argmax(outputs[head], dim=-1).cpu().numpy()
+            batch_head_preds[head] = pred
             valid = tgt != -100
             if valid.any():
                 trues[head].extend(tgt[valid].tolist())
                 preds[head].extend(pred[valid].tolist())
 
-        batch_decoded = decode_ctc_greedy(outputs["edbu_logits"], outputs["frame_lengths"])
-        for p_seq, r_seq in zip(batch_decoded, batch["edbu_lists"]):
-            if len(r_seq) > 0:
-                edbu_preds.append(p_seq)
-                edbu_refs.append(r_seq)
+        batch_decoded: List[List[int]] = []
+        if enable_edbu:
+            if decode_mode == "beam":
+                batch_decoded = decode_ctc_beam(
+                    outputs["edbu_logits"],
+                    outputs["frame_lengths"],
+                    beam_width=beam_width,
+                    blank_penalty=bp,
+                )
+            else:
+                batch_decoded = decode_ctc_greedy(
+                    outputs["edbu_logits"],
+                    outputs["frame_lengths"],
+                    blank_penalty=bp,
+                )
+            for p_seq, r_seq in zip(batch_decoded, batch["edbu_lists"]):
+                if len(r_seq) > 0:
+                    edbu_preds.append(p_seq)
+                    edbu_refs.append(r_seq)
+
+        if return_predictions:
+            sids = batch.get("sample_ids", [])
+            dss = batch.get("datasets", [])
+            grans = batch.get("granularities", [""] * len(sids))
+            for i in range(len(sids)):
+                rec: Dict[str, object] = {
+                    "sample_id": str(sids[i]),
+                    "dataset": str(dss[i]) if i < len(dss) else "",
+                    "granularity": str(grans[i]) if i < len(grans) else "",
+                    "true": {},
+                    "pred": {},
+                }
+                for head in active_heads:
+                    t_val = int(batch[head][i].item())
+                    p_val = int(batch_head_preds[head][i])
+                    if t_val != -100:
+                        rec["true"][head] = t_val  # type: ignore[index]
+                        rec["pred"][head] = p_val  # type: ignore[index]
+                if enable_edbu and i < len(batch["edbu_lists"]) and len(batch["edbu_lists"][i]) > 0:
+                    rec["edbu_true"] = list(batch["edbu_lists"][i])
+                    rec["edbu_pred"] = list(batch_decoded[i])
+                pred_records.append(rec)
 
     metrics: Dict[str, float] = {}
     f1_scores: List[float] = []
-    for head in HEAD_NUM_CLASSES:
+    for head in active_heads:
         if trues[head]:
             f1 = float(f1_score(trues[head], preds[head], average="macro", zero_division=0))
             acc = float(np.mean(np.array(trues[head]) == np.array(preds[head])))
@@ -130,13 +183,25 @@ def evaluate_stt(
             metrics[f"{head}_acc"] = round(acc, 4)
             f1_scores.append(f1)
 
-    uer = compute_uer(edbu_preds, edbu_refs) if edbu_refs else 1.0
-    metrics["edbu_uer"] = round(uer, 4)
+    if enable_edbu:
+        uer = compute_uer(edbu_preds, edbu_refs) if edbu_refs else 1.0
+        metrics["edbu_uer"] = round(uer, 4)
+    else:
+        uer = 1.0
     mean_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
     metrics["mean_macro_f1"] = round(mean_f1, 4)
-    # Composite selection metric: higher is better
     edbu_bonus = max(0.0, 1.0 - min(uer, 1.0))
-    metrics["composite_score"] = round(0.75 * mean_f1 + 0.25 * edbu_bonus, 4)
+
+    # Composite selection metric: adapt cleanly for single-task runs (e.g., edbu-only or cls-only)
+    if active_heads and enable_edbu:
+        metrics["composite_score"] = round(0.75 * mean_f1 + 0.25 * edbu_bonus, 4)
+    elif enable_edbu and not active_heads:
+        metrics["composite_score"] = round(edbu_bonus, 4)
+    else:
+        metrics["composite_score"] = round(mean_f1, 4)
+
+    if return_predictions:
+        return {"metrics": metrics, "predictions": pred_records}
     return metrics
 
 
@@ -155,11 +220,86 @@ def train_stt(
     df = pd.read_csv(manifest_path, low_memory=False)
     train_df = df[df["split"] == "train"].reset_index(drop=True)
     val_df = df[df["split"] == "val"].reset_index(drop=True)
+
+    # Optional CATVD granularity filter (e.g. barkseq-only ablation)
+    if cfg.catvd_granularity_filter in ("barkseq", "barkunit") and "catvd_granularity" in df.columns:
+        def _filter_gran(sub: pd.DataFrame) -> pd.DataFrame:
+            is_catvd = sub["dataset"] == "catvd"
+            keep = (~is_catvd) | (sub["catvd_granularity"].astype(str) == cfg.catvd_granularity_filter)
+            return sub[keep].reset_index(drop=True)
+
+        train_df = _filter_gran(train_df)
+        if not val_df.empty:
+            val_df = _filter_gran(val_df)
+
+    # Optional acoustic quality filter on TRAIN ONLY (val/test stay unfiltered for fair comparison)
+    if cfg.use_clean_filter and "is_valid_stt" in train_df.columns:
+        valid_mask = train_df["is_valid_stt"].astype(bool)
+        if valid_mask.any():
+            train_df = train_df[valid_mask].reset_index(drop=True)
+
+    # Single-Task data filtering so baselines train on 100% relevant batches
+    active_heads = list(HEAD_NUM_CLASSES.keys()) if cfg.active_heads is None else list(cfg.active_heads)
+    is_single_task = (len(active_heads) < len(HEAD_NUM_CLASSES)) or (not cfg.enable_edbu_ctc)
+    if is_single_task:
+        def _filter_task(sub: pd.DataFrame) -> pd.DataFrame:
+            if sub.empty:
+                return sub
+            mask = pd.Series(False, index=sub.index)
+            for h in active_heads:
+                if h in sub.columns:
+                    mask = mask | sub[h].notna()
+            if cfg.enable_edbu_ctc and "edbu_collapsed" in sub.columns:
+                mask = mask | (sub["edbu_collapsed"].notna() & (sub["edbu_collapsed"].astype(str).str.strip() != ""))
+            filtered = sub[mask].reset_index(drop=True)
+            return filtered if not filtered.empty else sub
+
+        train_df = _filter_task(train_df)
+        val_df = _filter_task(val_df)
+
     if val_df.empty:
         val_df = train_df.iloc[: min(len(train_df), 32)].copy()
+    elif cfg.max_val_samples is not None and len(val_df) > cfg.max_val_samples:
+        # Dataset-stratified deterministic subset for fast per-epoch checkpoint selection.
+        # Final evaluation always runs on 100% of val and test.
+        if "dataset" in val_df.columns:
+            parts: List[pd.DataFrame] = []
+            rng_val = random.Random(cfg.seed)
+            ds_groups = list(val_df.groupby("dataset", sort=True))
+            # Always keep smaller datasets (e.g. BpAE, EmotionalCanines) intact when possible
+            total_target = int(cfg.max_val_samples)
+            small_quota = max(1, total_target // max(1, len(ds_groups)))
+            remaining_budget = total_target
+            deferred: List[pd.DataFrame] = []
+            for _, gdf in ds_groups:
+                if len(gdf) <= small_quota:
+                    parts.append(gdf)
+                    remaining_budget -= len(gdf)
+                else:
+                    deferred.append(gdf)
+            if deferred:
+                per_def = max(1, remaining_budget // len(deferred))
+                for gdf in deferred:
+                    take = min(len(gdf), per_def)
+                    parts.append(gdf.sample(n=take, random_state=rng_val.randint(0, 10**6)))
+            val_df = pd.concat(parts, ignore_index=True)
+        else:
+            val_df = val_df.sample(n=int(cfg.max_val_samples), random_state=cfg.seed).reset_index(drop=True)
 
-    train_ds = CanineSTTDataset(train_df, max_duration_sec=cfg.max_duration_sec, is_train=True, seed=cfg.seed)
-    val_ds = CanineSTTDataset(val_df, max_duration_sec=cfg.max_duration_sec, is_train=False, seed=cfg.seed)
+    train_ds = CanineSTTDataset(
+        train_df,
+        max_duration_sec=cfg.max_duration_sec,
+        is_train=True,
+        seed=cfg.seed,
+        mask_edbu_on_crop=cfg.mask_edbu_on_crop,
+    )
+    val_ds = CanineSTTDataset(
+        val_df,
+        max_duration_sec=cfg.max_duration_sec,
+        is_train=False,
+        seed=cfg.seed,
+        mask_edbu_on_crop=cfg.mask_edbu_on_crop,
+    )
 
     sampler = build_balanced_sampler(
         train_df,
@@ -200,6 +340,10 @@ def train_stt(
         gradient_checkpointing=cfg.gradient_checkpointing,
         label_smoothing=cfg.label_smoothing,
         blank_penalty=cfg.blank_penalty,
+        ctc_blank_bias_init=cfg.ctc_blank_bias_init,
+        spec_augment=cfg.spec_augment,
+        active_heads=cfg.active_heads,
+        enable_edbu_ctc=cfg.enable_edbu_ctc,
     ).to(device)
     ema = ModelEMA(model, decay=cfg.ema_decay) if cfg.ema_decay > 0.0 else None
 
@@ -243,6 +387,10 @@ def train_stt(
             optimizer.load_state_dict(ckpt["optimizer_state"])
         if "scheduler_state" in ckpt:
             scheduler.load_state_dict(ckpt["scheduler_state"])
+        if ema is not None and "ema_state" in ckpt and ckpt["ema_state"] is not None:
+            for k, v in ckpt["ema_state"].items():
+                if k in ema.shadow:
+                    ema.shadow[k] = v.detach().float().to(device)
         start_epoch = int(ckpt["epoch"]) + 1
         best_score = float(ckpt.get("best_score", -1.0))
         print(f"[resume] Resuming from epoch {start_epoch}, best_score={best_score:.4f}", flush=True)
@@ -304,12 +452,29 @@ def train_stt(
                     flush=True,
                 )
 
-        val_metrics = evaluate_stt(model, val_loader, device, amp_dtype=amp_dtype)
+        # Always use fast greedy CTC during per-epoch validation; beam search runs once at post-eval/debug.
+        val_metrics = evaluate_stt(
+            model,
+            val_loader,
+            device,
+            amp_dtype=amp_dtype,
+            decode_mode="greedy",
+            beam_width=cfg.ctc_beam_width,
+            blank_penalty=cfg.blank_penalty,
+        )
         used_ema = False
         ema_metrics: Optional[Dict[str, float]] = None
         if ema is not None:
             backup = ema.apply_to(model)
-            ema_metrics = evaluate_stt(model, val_loader, device, amp_dtype=amp_dtype)
+            ema_metrics = evaluate_stt(
+                model,
+                val_loader,
+                device,
+                amp_dtype=amp_dtype,
+                decode_mode="greedy",
+                beam_width=cfg.ctc_beam_width,
+                blank_penalty=cfg.blank_penalty,
+            )
             if ema_metrics["composite_score"] >= val_metrics["composite_score"]:
                 used_ema = True
             else:
@@ -322,9 +487,10 @@ def train_stt(
         with history_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+        uer_str = f"{chosen_metrics['edbu_uer']:.4f}" if "edbu_uer" in chosen_metrics else "n/a"
         print(
             f"[STT Ep {epoch}/{cfg.epochs}] train_loss={train_loss:.4f} | "
-            f"mean_F1={chosen_metrics['mean_macro_f1']:.4f} | edbu_UER={chosen_metrics['edbu_uer']:.4f} | "
+            f"mean_F1={chosen_metrics['mean_macro_f1']:.4f} | edbu_UER={uer_str} | "
             f"score={chosen_metrics['composite_score']:.4f}{' (EMA)' if used_ema else ''}"
         )
 
@@ -367,6 +533,7 @@ def train_stt(
             "config": cfg.to_dict(),
             "metrics": chosen_metrics,
             "model_state": raw_state,
+            "ema_state": {k: v.detach().cpu() for k, v in ema.shadow.items()} if ema is not None else None,
             "optimizer_state": optimizer.state_dict(),
             "scheduler_state": scheduler.state_dict(),
         }
@@ -383,24 +550,64 @@ def main(argv: Optional[List[str]] = None) -> None:
         "--profile",
         type=str,
         default="auto",
-        choices=["auto", "h100", "a100", "l4", "t4", "cpu", "smoke", "h100_xl", "a100_xl", "l4_xl"],
+        choices=[
+            "auto",
+            "h100",
+            "a100",
+            "l4",
+            "t4",
+            "cpu",
+            "smoke",
+            "h100_xl",
+            "a100_xl",
+            "l4_xl",
+            "v3_a100_wavlm_base",
+            "v3_a100_wavlm_large",
+            "v3_a100_aves",
+            "v3_l4_wavlm_base",
+            "v3_smoke",
+        ],
     )
-    parser.add_argument("--backbone-type", type=str, default=None, choices=["wavlm", "dummy"])
+    parser.add_argument("--backbone-type", type=str, default=None, choices=["wavlm", "hf_audio", "aves", "beats", "dummy"])
+    parser.add_argument("--backbone-name", type=str, default=None)
+    parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--max-epoch-samples", type=int, default=None)
+    parser.add_argument("--active-heads", type=str, default=None, help="Comma-separated active heads (empty string for edbu-only).")
+    parser.add_argument("--no-edbu-ctc", action="store_true")
+    parser.add_argument("--catvd-granularity", type=str, default=None, choices=["all", "barkseq", "barkunit"])
+    parser.add_argument("--use-clean-filter", action="store_true")
+    parser.add_argument("--ctc-decode-mode", type=str, default=None, choices=["greedy", "beam"])
+    parser.add_argument("--blank-penalty", type=float, default=None)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
 
     cfg = get_stt_config(args.profile)
     if args.backbone_type is not None:
         cfg.backbone_type = args.backbone_type
+    if args.backbone_name is not None:
+        cfg.backbone_name = args.backbone_name
+    if args.seed is not None:
+        cfg.seed = args.seed
     if args.epochs is not None:
         cfg.epochs = args.epochs
     if args.batch_size is not None:
         cfg.batch_size = args.batch_size
     if args.max_epoch_samples is not None:
         cfg.max_epoch_samples = args.max_epoch_samples
+    if args.active_heads is not None:
+        cfg.active_heads = [h.strip() for h in args.active_heads.split(",") if h.strip()]
+    if args.no_edbu_ctc:
+        cfg.enable_edbu_ctc = False
+    if args.catvd_granularity is not None:
+        cfg.catvd_granularity_filter = args.catvd_granularity
+    if args.use_clean_filter:
+        cfg.use_clean_filter = True
+    if args.ctc_decode_mode is not None:
+        cfg.ctc_decode_mode = args.ctc_decode_mode
+    if args.blank_penalty is not None:
+        cfg.blank_penalty = args.blank_penalty
 
     train_stt(manifest_path=args.manifest, out_dir=args.out_dir, cfg=cfg, resume=args.resume)
 

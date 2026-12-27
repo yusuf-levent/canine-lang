@@ -33,6 +33,15 @@ class STTConfig:
     label_smoothing: float = 0.0
     ema_decay: float = 0.0
     blank_penalty: float = 0.0
+    ctc_blank_bias_init: float = 0.0
+    spec_augment: bool = False
+    ctc_decode_mode: str = "greedy"  # "greedy" | "beam"
+    ctc_beam_width: int = 10
+    active_heads: Optional[list[str]] = None
+    enable_edbu_ctc: bool = True
+    catvd_granularity_filter: str = "all"  # "all" | "barkseq" | "barkunit"
+    use_clean_filter: bool = False
+    mask_edbu_on_crop: bool = True
     batch_size: int = 16
     grad_accum: int = 2
     epochs: int = 15
@@ -46,6 +55,7 @@ class STTConfig:
     max_duration_sec: float = 6.0
     sampler_temperature: float = 0.5
     max_epoch_samples: Optional[int] = None
+    max_val_samples: Optional[int] = None
     seed: int = 42
     head_loss_weights: Dict[str, float] = field(
         default_factory=lambda: {
@@ -386,6 +396,183 @@ def get_stt_config(profile: str = "auto") -> STTConfig:
                 "breed": 0.6,
                 "age_group": 0.6,
             },
+        )
+    if p == "v3_a100_wavlm_base":
+        return STTConfig(
+            profile="v3_a100_wavlm_base",
+            backbone_name="microsoft/wavlm-base-plus",
+            backbone_type="wavlm",
+            hidden_size=768,
+            neck_dim=512,
+            neck_layers=2,
+            neck_heads=8,
+            unfreeze_top_k_layers=4,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=0.8,
+            ctc_blank_bias_init=-1.5,
+            spec_augment=True,
+            ctc_decode_mode="beam",
+            ctc_beam_width=10,
+            use_clean_filter=True,
+            mask_edbu_on_crop=True,
+            sampler_temperature=0.35,
+            batch_size=32,
+            grad_accum=1,
+            epochs=12,
+            max_val_samples=3000,
+            backbone_lr=3e-5,
+            head_lr=3e-4,
+            precision="bf16",
+            num_workers=4,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "v3_a100_wavlm_large":
+        return STTConfig(
+            profile="v3_a100_wavlm_large",
+            backbone_name="microsoft/wavlm-large",
+            backbone_type="wavlm",
+            hidden_size=1024,
+            neck_dim=768,
+            neck_layers=3,
+            neck_heads=8,
+            unfreeze_top_k_layers=8,
+            gradient_checkpointing=True,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=0.8,
+            ctc_blank_bias_init=-1.5,
+            spec_augment=True,
+            ctc_decode_mode="beam",
+            ctc_beam_width=10,
+            use_clean_filter=True,
+            mask_edbu_on_crop=True,
+            sampler_temperature=0.35,
+            batch_size=16,
+            grad_accum=2,
+            epochs=12,
+            max_val_samples=3000,
+            backbone_lr=2e-5,
+            head_lr=2.5e-4,
+            precision="bf16",
+            num_workers=4,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "v3_a100_aves":
+        return STTConfig(
+            profile="v3_a100_aves",
+            backbone_name="aves-base-bio",
+            backbone_type="aves",
+            hidden_size=768,
+            neck_dim=512,
+            neck_layers=2,
+            neck_heads=8,
+            unfreeze_top_k_layers=4,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=0.8,
+            ctc_blank_bias_init=-1.5,
+            spec_augment=True,
+            ctc_decode_mode="beam",
+            ctc_beam_width=10,
+            use_clean_filter=True,
+            mask_edbu_on_crop=True,
+            sampler_temperature=0.35,
+            batch_size=32,
+            grad_accum=1,
+            epochs=12,
+            max_val_samples=3000,
+            backbone_lr=3e-5,
+            head_lr=3e-4,
+            precision="bf16",
+            num_workers=4,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "v3_l4_wavlm_base":
+        return STTConfig(
+            profile="v3_l4_wavlm_base",
+            backbone_name="microsoft/wavlm-base-plus",
+            backbone_type="wavlm",
+            hidden_size=768,
+            neck_dim=512,
+            neck_layers=2,
+            neck_heads=8,
+            unfreeze_top_k_layers=4,
+            label_smoothing=0.05,
+            ema_decay=0.999,
+            blank_penalty=0.8,
+            ctc_blank_bias_init=-1.5,
+            spec_augment=True,
+            ctc_decode_mode="beam",
+            ctc_beam_width=10,
+            use_clean_filter=True,
+            mask_edbu_on_crop=True,
+            sampler_temperature=0.35,
+            batch_size=16,
+            grad_accum=2,
+            epochs=12,
+            max_val_samples=3000,
+            backbone_lr=3e-5,
+            head_lr=3e-4,
+            precision="bf16",
+            num_workers=2,
+            head_loss_weights={
+                "edbu_ctc": 2.0,
+                "activity": 1.3,
+                "environment": 0.7,
+                "arousal": 1.2,
+                "valence": 1.2,
+                "breed": 0.6,
+                "age_group": 0.6,
+            },
+        )
+    if p == "v3_smoke":
+        return STTConfig(
+            profile="v3_smoke",
+            backbone_type="dummy",
+            neck_dim=128,
+            neck_layers=1,
+            neck_heads=4,
+            label_smoothing=0.05,
+            ema_decay=0.95,
+            blank_penalty=0.8,
+            ctc_blank_bias_init=-1.5,
+            spec_augment=True,
+            ctc_decode_mode="beam",
+            ctc_beam_width=5,
+            use_clean_filter=True,
+            mask_edbu_on_crop=True,
+            batch_size=4,
+            grad_accum=1,
+            epochs=2,
+            unfreeze_top_k_layers=1,
+            precision="fp32",
+            num_workers=0,
+            max_duration_sec=2.0,
         )
     if p == "smoke":
         return STTConfig(

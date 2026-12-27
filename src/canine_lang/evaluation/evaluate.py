@@ -41,6 +41,10 @@ def load_stt_from_checkpoint(ckpt_path: str | Path, device: str = "cpu") -> Cani
         unfreeze_top_k_layers=0,
         label_smoothing=float(cfg.get("label_smoothing", 0.0)),
         blank_penalty=float(cfg.get("blank_penalty", 0.0)),
+        ctc_blank_bias_init=float(cfg.get("ctc_blank_bias_init", 0.0)),
+        spec_augment=False,
+        active_heads=cfg.get("active_heads"),
+        enable_edbu_ctc=bool(cfg.get("enable_edbu_ctc", True)),
     )
     model.load_state_dict(ckpt["model_state"])
     model.to(device)

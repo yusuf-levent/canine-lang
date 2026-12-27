@@ -9,12 +9,14 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import tarfile
 import zipfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Tuple
 
+import numpy as np
 import pandas as pd
 
 from canine_lang.audio_utils import get_audio_duration
@@ -30,6 +32,7 @@ from canine_lang.constants import (
     normalize_environment,
     normalize_label,
 )
+from canine_lang.data.clean import annotate_manifest_quality
 
 CATVD_REPO = "ArlingtonCL2/Canine-Age-Transition-Vocalization-Dataset"
 BPAE_REPO = "ArlingtonCL2/Barkopedia_Dog_Act_Env"
@@ -50,6 +53,8 @@ MANIFEST_COLUMNS = [
     "split",
     "audio_path",
     "dog_id",
+    "group_id",
+    "catvd_granularity",
     "duration_sec",
     "breed",
     "age_group",
@@ -60,6 +65,156 @@ MANIFEST_COLUMNS = [
     "edbu_collapsed",
     "edbu_full",
 ]
+
+_GENERIC_GROUP_PREFIXES = {
+    "train",
+    "val",
+    "valid",
+    "validation",
+    "test",
+    "audio",
+    "clip",
+    "clips",
+    "sample",
+    "samples",
+    "dog",
+    "husky",
+    "shiba",
+    "shiba_inu",
+    "pitbull",
+    "labrador",
+    "chihuahua",
+    "german_shepherd",
+    "husky_train",
+    "husky_val",
+    "husky_validation",
+    "husky_test",
+    "shiba_train",
+    "shiba_val",
+    "shiba_validation",
+    "shiba_test",
+    "shiba_inu_train",
+    "shiba_inu_val",
+    "shiba_inu_test",
+    "bpae_train",
+    "bpae_val",
+    "bpae_test",
+}
+
+_TRAILING_CLIP_SUFFIX_RE = re.compile(
+    r"^(?P<prefix>.+?)(?:_(?:seg|segment|clip|chunk|part|crop|slice|sub)[-_]?\d+|[-_]\d{1,6})$",
+    re.IGNORECASE,
+)
+
+
+def _extract_recording_group_id(
+    dataset: str,
+    stem: str,
+    row: Optional[Mapping[str, object]] = None,
+) -> str:
+    """Derive a leakage-safe recording/speaker group ID without collapsing generic prefixes."""
+    if dataset == DATASET_CATVD:
+        if row is not None and row.get("dog_id") is not None:
+            return str(row["dog_id"]).strip()
+        return f"catvd_{stem}"
+
+    if row is not None:
+        if dataset == DATASET_BPAE:
+            col_candidates = ("video_id", "source_id", "recording_id", "dog_id")
+        else:
+            col_candidates = ("dog_id", "speaker_id", "session_id", "subject_id", "video_id", "recording_id")
+        for col in col_candidates:
+            if col in row:
+                raw_val = row.get(col)
+                if raw_val is not None and not (isinstance(raw_val, float) and np.isnan(raw_val)):
+                    val = str(raw_val).strip()
+                    if val and val.lower() not in {"nan", "none", "null", "unknown"}:
+                        return f"{dataset}_{val}"
+
+    clean_stem = Path(str(stem)).stem.lower().strip()
+    m = _TRAILING_CLIP_SUFFIX_RE.match(clean_stem)
+    if m:
+        prefix = m.group("prefix").strip("_- ")
+        # Guard against collapsing e.g. `husky_train_00001` or `audio_00001` into one huge group
+        if prefix and prefix not in _GENERIC_GROUP_PREFIXES and not re.fullmatch(r"\d+", prefix):
+            return f"{dataset}_{prefix}"
+    return f"{dataset}_{clean_stem}"
+
+
+def split_grouped_stratified(
+    df: pd.DataFrame,
+    group_col: str = "group_id",
+    stratify_col: Optional[str] = None,
+    val_ratio: float = 0.15,
+    test_ratio: float = 0.15,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Group-disjoint stratified split with strict zero-overlap assertion."""
+    out = df.copy()
+    if out.empty:
+        out["split"] = pd.Series(dtype="object")
+        return out
+
+    rng = random.Random(seed)
+    strata_to_groups: Dict[str, List[str]] = defaultdict(list)
+    for gid, grp in out.groupby(group_col):
+        if stratify_col and stratify_col in grp.columns:
+            counts = grp[stratify_col].dropna().astype(str).value_counts()
+            key = str(counts.index[0]) if len(counts) > 0 else "_none"
+        else:
+            key = "_all"
+        strata_to_groups[key].append(str(gid))
+
+    group_to_split: Dict[str, str] = {}
+    for _, groups in sorted(strata_to_groups.items()):
+        groups_shuffled = list(groups)
+        rng.shuffle(groups_shuffled)
+        n = len(groups_shuffled)
+        if n <= 2:
+            for g in groups_shuffled:
+                group_to_split[g] = "train"
+            continue
+        n_test = max(1, int(round(n * test_ratio)))
+        n_val = max(1, int(round(n * val_ratio)))
+        if n_val + n_test >= n:
+            n_val = max(0, min(n_val, n - 2))
+            n_test = max(1, min(n_test, n - n_val - 1))
+
+        for g in groups_shuffled[:n_test]:
+            group_to_split[g] = "test"
+        for g in groups_shuffled[n_test : n_test + n_val]:
+            group_to_split[g] = "val"
+        for g in groups_shuffled[n_test + n_val :]:
+            group_to_split[g] = "train"
+
+    all_groups = sorted(group_to_split.keys())
+    if len(all_groups) >= 3:
+        # Ensure global non-empty val and test splits even when every stratum is tiny
+        split_counts = defaultdict(int)
+        for s in group_to_split.values():
+            split_counts[s] += 1
+        train_candidates = [g for g in all_groups if group_to_split[g] == "train"]
+        rng.shuffle(train_candidates)
+        if split_counts["test"] == 0 and train_candidates:
+            picked = train_candidates.pop()
+            group_to_split[picked] = "test"
+            split_counts["test"] += 1
+            split_counts["train"] -= 1
+        if split_counts["val"] == 0 and train_candidates:
+            picked = train_candidates.pop()
+            group_to_split[picked] = "val"
+            split_counts["val"] += 1
+            split_counts["train"] -= 1
+
+    out["split"] = out[group_col].astype(str).map(group_to_split)
+
+    train_g = set(out.loc[out["split"] == "train", group_col].astype(str))
+    val_g = set(out.loc[out["split"] == "val", group_col].astype(str))
+    test_g = set(out.loc[out["split"] == "test", group_col].astype(str))
+    assert train_g.isdisjoint(val_g), f"Leakage between train and val on {group_col}!"
+    assert train_g.isdisjoint(test_g), f"Leakage between train and test on {group_col}!"
+    assert val_g.isdisjoint(test_g), f"Leakage between val and test on {group_col}!"
+    return out
 
 
 def _safe_extract_tar(tar_path: Path, dest_dir: Path, marker_name: str) -> None:
@@ -116,54 +271,14 @@ def split_catvd_by_dog_id(
         out["split"] = pd.Series(dtype="object")
         return out
 
-    rng = random.Random(seed)
-    breed_to_dogs: Dict[str, List[str]] = defaultdict(list)
-
-    for dog_id, grp in out.groupby("dog_id"):
-        breed_counts = grp["breed"].dropna().value_counts()
-        primary_breed = str(breed_counts.index[0]) if len(breed_counts) > 0 else "unknown"
-        breed_to_dogs[primary_breed].append(str(dog_id))
-
-    dog_to_split: Dict[str, str] = {}
-    for _, dogs in sorted(breed_to_dogs.items()):
-        dogs_shuffled = list(dogs)
-        rng.shuffle(dogs_shuffled)
-        n = len(dogs_shuffled)
-        if n <= 2:
-            for d in dogs_shuffled:
-                dog_to_split[d] = "train"
-            continue
-        n_test = max(1, int(round(n * test_ratio)))
-        n_val = max(1, int(round(n * val_ratio)))
-        if n_val + n_test >= n:
-            n_val = max(0, min(n_val, n - 2))
-            n_test = max(1, min(n_test, n - n_val - 1))
-
-        for d in dogs_shuffled[:n_test]:
-            dog_to_split[d] = "test"
-        for d in dogs_shuffled[n_test : n_test + n_val]:
-            dog_to_split[d] = "val"
-        for d in dogs_shuffled[n_test + n_val :]:
-            dog_to_split[d] = "train"
-
-    # Guarantee non-empty val/test if there are enough dogs globally
-    all_dogs = sorted(dog_to_split.keys())
-    if len(all_dogs) >= 3:
-        if "val" not in dog_to_split.values():
-            dog_to_split[all_dogs[-1]] = "val"
-        if "test" not in dog_to_split.values():
-            dog_to_split[all_dogs[-2]] = "test"
-
-    out["split"] = out["dog_id"].astype(str).map(dog_to_split)
-
-    # Strict leakage assertion
-    train_dogs = set(out.loc[out["split"] == "train", "dog_id"].astype(str))
-    val_dogs = set(out.loc[out["split"] == "val", "dog_id"].astype(str))
-    test_dogs = set(out.loc[out["split"] == "test", "dog_id"].astype(str))
-    assert train_dogs.isdisjoint(val_dogs), "Leakage detected between train and val dog_ids!"
-    assert train_dogs.isdisjoint(test_dogs), "Leakage detected between train and test dog_ids!"
-    assert val_dogs.isdisjoint(test_dogs), "Leakage detected between val and test dog_ids!"
-
+    out = split_grouped_stratified(
+        df,
+        group_col="dog_id",
+        stratify_col="breed",
+        val_ratio=val_ratio,
+        test_ratio=test_ratio,
+        seed=seed,
+    )
     return out
 
 
@@ -223,6 +338,8 @@ def _parse_catvd(
                     "split": "",
                     "audio_path": str(audio_file),
                     "dog_id": str(first["dog_id"]),
+                    "group_id": str(first["dog_id"]),
+                    "catvd_granularity": "barkseq",
                     "duration_sec": round(dur, 4),
                     "breed": normalize_label(first.get("breed"), BREED_LABELS),
                     "age_group": normalize_label(first.get("age_group"), AGE_GROUP_LABELS),
@@ -251,6 +368,8 @@ def _parse_catvd(
                     "split": "",
                     "audio_path": str(audio_file),
                     "dog_id": str(row["dog_id"]),
+                    "group_id": str(row["dog_id"]),
+                    "catvd_granularity": "barkunit",
                     "duration_sec": round(dur, 4),
                     "breed": normalize_label(row.get("breed"), BREED_LABELS),
                     "age_group": normalize_label(row.get("age_group"), AGE_GROUP_LABELS),
@@ -268,7 +387,7 @@ def _parse_catvd(
     return split_catvd_by_dog_id(df, val_ratio=val_ratio, test_ratio=test_ratio, seed=seed)
 
 
-def _parse_bpae(bpae_dir: Path, seed: int = 42) -> pd.DataFrame:
+def _parse_bpae(bpae_dir: Path, seed: int = 42, strict_v3_splits: bool = False) -> pd.DataFrame:
     if not bpae_dir.exists():
         print(f"[warn] BpAE dir not found at {bpae_dir}, skipping.")
         return pd.DataFrame(columns=MANIFEST_COLUMNS)
@@ -296,6 +415,7 @@ def _parse_bpae(bpae_dir: Path, seed: int = 42) -> pd.DataFrame:
             env = normalize_environment(row[env_col]) if env_col else None
             if act is None and env is None:
                 continue
+            gid = _extract_recording_group_id(DATASET_BPAE, stem, row.to_dict())
             rows.append(
                 {
                     "sample_id": f"bpae_{split_name}_{stem}",
@@ -303,6 +423,8 @@ def _parse_bpae(bpae_dir: Path, seed: int = 42) -> pd.DataFrame:
                     "split": split_name,
                     "audio_path": str(wav_path),
                     "dog_id": f"bpae_{stem}",
+                    "group_id": gid,
+                    "catvd_granularity": None,
                     "duration_sec": round(get_audio_duration(wav_path), 4),
                     "breed": None,
                     "age_group": None,
@@ -316,12 +438,23 @@ def _parse_bpae(bpae_dir: Path, seed: int = 42) -> pd.DataFrame:
             )
 
     out = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
-    # Also carve a deterministic small test slice from train? No — keep official train/val intact
-    # and mark missing test explicitly if user wants; evaluate.py handles val/test cleanly.
+    if strict_v3_splits and not out.empty:
+        out = split_grouped_stratified(
+            out,
+            group_col="group_id",
+            stratify_col="activity",
+            val_ratio=0.15,
+            test_ratio=0.15,
+            seed=seed,
+        )
     return out
 
 
-def _parse_emotional_canines(emo_dir: Path) -> pd.DataFrame:
+def _parse_emotional_canines(
+    emo_dir: Path,
+    seed: int = 42,
+    strict_v3_splits: bool = False,
+) -> pd.DataFrame:
     if not emo_dir.exists():
         print(f"[warn] EmotionalCanines dir not found at {emo_dir}, skipping.")
         return pd.DataFrame(columns=MANIFEST_COLUMNS)
@@ -359,6 +492,7 @@ def _parse_emotional_canines(emo_dir: Path) -> pd.DataFrame:
             val = normalize_label(row.get("valence"), VALENCE_LABELS)
             if aro is None and val is None:
                 continue
+            gid = _extract_recording_group_id(DATASET_EMOTION, stem, row.to_dict())
             rows.append(
                 {
                     "sample_id": f"emo_{split_name}_{stem}",
@@ -366,6 +500,8 @@ def _parse_emotional_canines(emo_dir: Path) -> pd.DataFrame:
                     "split": split_name,
                     "audio_path": str(wav_path),
                     "dog_id": f"emo_{stem}",
+                    "group_id": gid,
+                    "catvd_granularity": None,
                     "duration_sec": round(get_audio_duration(wav_path), 4),
                     "breed": breed_hint,
                     "age_group": None,
@@ -378,7 +514,190 @@ def _parse_emotional_canines(emo_dir: Path) -> pd.DataFrame:
                 }
             )
 
-    return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
+    out = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
+    if strict_v3_splits and not out.empty:
+        out = split_grouped_stratified(
+            out,
+            group_col="group_id",
+            stratify_col="arousal",
+            val_ratio=0.15,
+            test_ratio=0.15,
+            seed=seed,
+        )
+    return out
+
+
+def _parse_esc50_dogs(esc50_dir: Path, seed: int = 42) -> pd.DataFrame:
+    """Parse dog clips from an open-licensed local ESC-50 directory (optional source)."""
+    meta_path = esc50_dir / "meta" / "esc50.csv"
+    audio_dir = esc50_dir / "audio"
+    if not meta_path.exists() or not audio_dir.exists():
+        print(f"[warn] ESC-50 metadata/audio not found under {esc50_dir}, skipping.")
+        return pd.DataFrame(columns=MANIFEST_COLUMNS)
+
+    df = pd.read_csv(meta_path)
+    if "category" not in df.columns or "filename" not in df.columns:
+        return pd.DataFrame(columns=MANIFEST_COLUMNS)
+    dog_df = df[df["category"].astype(str).str.lower().str.strip() == "dog"].copy()
+    if dog_df.empty:
+        return pd.DataFrame(columns=MANIFEST_COLUMNS)
+
+    rows: List[Dict[str, object]] = []
+    for _, row in dog_df.iterrows():
+        wav_path = (audio_dir / str(row["filename"])).resolve()
+        if not wav_path.exists():
+            continue
+        stem = wav_path.stem.lower()
+        src_file = str(row.get("src_file", stem)).strip()
+        rows.append(
+            {
+                "sample_id": f"esc50_{stem}",
+                "dataset": "esc50",
+                "split": "",
+                "audio_path": str(wav_path),
+                "dog_id": f"esc50_{src_file}",
+                "group_id": f"esc50_{src_file}",
+                "catvd_granularity": None,
+                "duration_sec": round(get_audio_duration(wav_path), 4),
+                "breed": None,
+                "age_group": None,
+                "activity": None,
+                "environment": None,
+                "arousal": None,
+                "valence": None,
+                "edbu_collapsed": None,
+                "edbu_full": None,
+            }
+        )
+
+    out = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
+    if not out.empty:
+        out = split_grouped_stratified(
+            out,
+            group_col="group_id",
+            stratify_col=None,
+            val_ratio=0.15,
+            test_ratio=0.15,
+            seed=seed,
+        )
+    return out
+
+
+def _parse_external_csv(csv_path: Path, dataset_name: str, seed: int = 42) -> pd.DataFrame:
+    """Parse an optional open-licensed Zenodo/Kaggle CSV manifest into canonical schema."""
+    if not csv_path.exists():
+        print(f"[warn] External CSV not found at {csv_path}, skipping.")
+        return pd.DataFrame(columns=MANIFEST_COLUMNS)
+    df = pd.read_csv(csv_path)
+    if "audio_path" not in df.columns:
+        return pd.DataFrame(columns=MANIFEST_COLUMNS)
+
+    rows: List[Dict[str, object]] = []
+    for idx, row in df.iterrows():
+        wav_path = Path(str(row["audio_path"])).resolve()
+        if not wav_path.exists():
+            continue
+        stem = wav_path.stem.lower()
+        gid = _extract_recording_group_id(dataset_name, stem, row.to_dict())
+        rows.append(
+            {
+                "sample_id": str(row.get("sample_id", f"{dataset_name}_{idx}_{stem}")),
+                "dataset": dataset_name,
+                "split": "",
+                "audio_path": str(wav_path),
+                "dog_id": gid,
+                "group_id": gid,
+                "catvd_granularity": None,
+                "duration_sec": round(get_audio_duration(wav_path), 4),
+                "breed": normalize_label(row.get("breed"), BREED_LABELS),
+                "age_group": normalize_label(row.get("age_group"), AGE_GROUP_LABELS),
+                "activity": normalize_activity(row.get("activity")),
+                "environment": normalize_environment(row.get("environment")),
+                "arousal": normalize_label(row.get("arousal"), AROUSAL_LABELS),
+                "valence": normalize_label(row.get("valence"), VALENCE_LABELS),
+                "edbu_collapsed": None,
+                "edbu_full": None,
+            }
+        )
+    out = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
+    if not out.empty:
+        out = split_grouped_stratified(
+            out,
+            group_col="group_id",
+            stratify_col="activity" if out["activity"].notna().any() else ("arousal" if out["arousal"].notna().any() else None),
+            val_ratio=0.15,
+            test_ratio=0.15,
+            seed=seed,
+        )
+    return out
+
+
+def build_data_audit(
+    df: pd.DataFrame,
+    quality_summary: Optional[Dict[str, object]] = None,
+    assert_zero_overlap: bool = False,
+) -> Dict[str, object]:
+    """Build a referee-ready dataset audit including overlap checks across every dataset."""
+    audit: Dict[str, object] = {
+        "total_samples": int(len(df)),
+        "by_dataset": {},
+        "by_split": df["split"].value_counts().to_dict() if not df.empty and "split" in df.columns else {},
+        "group_overlap": {},
+        "all_overlaps_zero": True,
+        "quality_summary": quality_summary,
+    }
+    if df.empty:
+        return audit
+
+    group_col = "group_id" if "group_id" in df.columns else "dog_id"
+    for ds_name, ds_df in df.groupby("dataset"):
+        ds_key = str(ds_name)
+        durations = ds_df["duration_sec"].dropna().astype(float).to_numpy()
+        dur_stats = (
+            {
+                "min": round(float(np.min(durations)), 4),
+                "median": round(float(np.median(durations)), 4),
+                "p95": round(float(np.percentile(durations, 95)), 4),
+                "max": round(float(np.max(durations)), 4),
+            }
+            if durations.size > 0
+            else {}
+        )
+        split_counts = {str(k): int(v) for k, v in ds_df["split"].value_counts().items()}
+        label_counts: Dict[str, Dict[str, int]] = {}
+        for col in ("breed", "age_group", "activity", "environment", "arousal", "valence"):
+            if col in ds_df.columns:
+                c = ds_df[col].dropna().value_counts().to_dict()
+                if c:
+                    label_counts[col] = {str(k): int(v) for k, v in c.items()}
+
+        tr_g = set(ds_df.loc[ds_df["split"] == "train", group_col].dropna().astype(str))
+        va_g = set(ds_df.loc[ds_df["split"] == "val", group_col].dropna().astype(str))
+        te_g = set(ds_df.loc[ds_df["split"] == "test", group_col].dropna().astype(str))
+        ov = {
+            "group_col": group_col,
+            "train_groups": len(tr_g),
+            "val_groups": len(va_g),
+            "test_groups": len(te_g),
+            "train_val_overlap": len(tr_g & va_g),
+            "train_test_overlap": len(tr_g & te_g),
+            "val_test_overlap": len(va_g & te_g),
+        }
+        has_overlap = any(ov[k] > 0 for k in ("train_val_overlap", "train_test_overlap", "val_test_overlap"))
+        if has_overlap:
+            audit["all_overlaps_zero"] = False
+        if assert_zero_overlap and has_overlap:
+            raise AssertionError(f"Group leakage detected in dataset '{ds_key}': {ov}")
+
+        audit["group_overlap"][ds_key] = ov
+        audit["by_dataset"][ds_key] = {
+            "total": int(len(ds_df)),
+            "splits": split_counts,
+            "duration_sec": dur_stats,
+            "label_counts": label_counts,
+        }
+
+    return audit
 
 
 def summarize_manifest(df: pd.DataFrame) -> Dict[str, object]:
@@ -423,6 +742,10 @@ def build_manifest_from_local(
     seed: int = 42,
     val_ratio: float = 0.10,
     test_ratio: float = 0.10,
+    strict_v3_splits: bool = False,
+    run_cleaning: bool = False,
+    esc50_dir: Optional[Path] = None,
+    external_csvs: Optional[List[Tuple[str, Path]]] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, object]]:
     """Build the unified manifest from already-extracted local directories (test-friendly)."""
     frames: List[pd.DataFrame] = []
@@ -439,9 +762,14 @@ def build_manifest_from_local(
             )
         )
     if bpae_dir is not None:
-        frames.append(_parse_bpae(Path(bpae_dir), seed=seed))
+        frames.append(_parse_bpae(Path(bpae_dir), seed=seed, strict_v3_splits=strict_v3_splits))
     if emo_dir is not None:
-        frames.append(_parse_emotional_canines(Path(emo_dir)))
+        frames.append(_parse_emotional_canines(Path(emo_dir), seed=seed, strict_v3_splits=strict_v3_splits))
+    if esc50_dir is not None:
+        frames.append(_parse_esc50_dogs(Path(esc50_dir), seed=seed))
+    if external_csvs:
+        for ds_name, csv_path in external_csvs:
+            frames.append(_parse_external_csv(Path(csv_path), ds_name, seed=seed))
 
     non_empty = [f for f in frames if not f.empty]
     if non_empty:
@@ -453,7 +781,22 @@ def build_manifest_from_local(
     if not manifest.empty:
         manifest = manifest[manifest["duration_sec"].fillna(0.0) >= 0.05].reset_index(drop=True)
 
+    quality_summary: Optional[Dict[str, object]] = None
+    if run_cleaning and not manifest.empty:
+        manifest, quality_summary = annotate_manifest_quality(manifest)
+
     summary = summarize_manifest(manifest)
+    audit: Optional[Dict[str, object]] = None
+    if strict_v3_splits or run_cleaning:
+        audit = build_data_audit(
+            manifest,
+            quality_summary=quality_summary,
+            assert_zero_overlap=strict_v3_splits,
+        )
+        summary["all_overlaps_zero"] = audit["all_overlaps_zero"]
+        summary["group_overlap"] = audit["group_overlap"]
+        if quality_summary is not None:
+            summary["quality_summary"] = quality_summary
 
     if out_dir is not None:
         out_path = Path(out_dir)
@@ -462,6 +805,13 @@ def build_manifest_from_local(
         (out_path / "dataset_summary.json").write_text(
             json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
         )
+        if audit is not None:
+            (out_path / "data_audit.json").write_text(
+                json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+        if run_cleaning and "is_clean_tts" in manifest.columns:
+            clean_df = manifest[manifest["is_clean_tts"].astype(bool)].reset_index(drop=True)
+            clean_df.to_csv(out_path / "manifest_clean_tts.csv", index=False)
         print(f"[done] Saved manifest ({len(manifest)} rows) -> {out_path / 'manifest.csv'}")
 
     return manifest, summary
@@ -561,13 +911,21 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--skip-catvd", action="store_true")
     parser.add_argument("--skip-bpae", action="store_true")
     parser.add_argument("--skip-emotion", action="store_true")
+    parser.add_argument("--strict-v3-splits", action="store_true", help="Create zero-leakage grouped train/val/test splits for ALL datasets.")
+    parser.add_argument("--run-cleaning", action="store_true", help="Compute acoustic quality metrics, data_audit.json, and manifest_clean_tts.csv.")
+    parser.add_argument("--v3-research", action="store_true", help="Preset enabling --include-both-catvd, --strict-v3-splits, and --run-cleaning.")
+    parser.add_argument("--esc50-dir", type=str, default=None, help="Optional local ESC-50 directory for dog clips.")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
+
+    include_both = args.include_both_catvd or args.v3_research
+    strict_splits = args.strict_v3_splits or args.v3_research
+    run_cleaning = args.run_cleaning or args.v3_research
 
     data_dir = Path(args.data_dir)
     paths = download_all_datasets(
         data_dir=data_dir,
-        include_barkunits=args.include_barkunits or args.use_barkunits or args.include_both_catvd,
+        include_barkunits=args.include_barkunits or args.use_barkunits or include_both,
         skip_catvd=args.skip_catvd,
         skip_bpae=args.skip_bpae,
         skip_emotion=args.skip_emotion,
@@ -579,8 +937,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         out_dir=data_dir,
         max_catvd_dogs=args.max_catvd_dogs,
         use_barkunits=args.use_barkunits,
-        include_both_catvd=args.include_both_catvd,
+        include_both_catvd=include_both,
         seed=args.seed,
+        strict_v3_splits=strict_splits,
+        run_cleaning=run_cleaning,
+        esc50_dir=Path(args.esc50_dir) if args.esc50_dir else None,
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
