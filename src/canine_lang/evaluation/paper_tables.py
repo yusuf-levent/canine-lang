@@ -145,9 +145,18 @@ def generate_table1_backbones(runs: Sequence[Mapping[str, object]], out_path: Pa
 
 
 def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Path) -> None:
-    mt_metrics = [r["metrics"] for r in runs if r.get("group") == "phase2_table1_backbones"]
+    # Match specifically against WavLM-Base+ Multi-Task (never average with AVES-Bio or 100Hz!)
+    mt_metrics = [
+        r["metrics"]
+        for r in runs
+        if r.get("group") == "phase2_table1_backbones" and r.get("model_key") == "wavlm_base_plus"
+    ]
     if not mt_metrics:
-        mt_metrics = [r["metrics"] for r in runs if r.get("group") == "phase1_edbu_gate"]
+        mt_metrics = [
+            r["metrics"]
+            for r in runs
+            if r.get("model_key") == "wavlm_base_plus_gate"
+        ]
     st_by_key: Dict[str, List[Mapping[str, float]]] = defaultdict(list)
     for r in runs:
         if r.get("group") == "phase2_table2_singletask":
@@ -156,6 +165,7 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
     mt_agg = aggregate_seed_metrics(mt_metrics) if mt_metrics else {}  # type: ignore[arg-type]
     task_specs = [
         ("activity_only", "activity_macro_f1", "Activity (F1 $\\uparrow$)"),
+        ("environment_only", "environment_macro_f1", "Environment (F1 $\\uparrow$)"),
         ("emotion_only", "arousal_macro_f1", "Arousal (F1 $\\uparrow$)"),
         ("emotion_only", "valence_macro_f1", "Valence (F1 $\\uparrow$)"),
         ("breed_only", "breed_macro_f1", "Breed (F1 $\\uparrow$)"),
@@ -167,6 +177,8 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
         st_agg = aggregate_seed_metrics(st_by_key.get(st_key, []))
         st_str = _fmt_mean_std(st_agg, metric_key)
         mt_str = _fmt_mean_std(mt_agg, metric_key)
+        if st_key == "environment_only" and not st_agg and metric_key not in mt_agg:
+            continue
         if metric_key in st_agg and metric_key in mt_agg:
             delta = mt_agg[metric_key]["mean"] - st_agg[metric_key]["mean"]
             delta_str = f"{delta:+.4f}"
@@ -176,7 +188,7 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
 
     _write_booktabs_table(
         out_path,
-        caption="Single-task vs. unified multi-task transfer on held-out test splits.",
+        caption="Single-task vs. unified multi-task transfer on held-out test splits (WavLM-Base+, 50 Hz CTC).",
         label="tab:multitask",
         headers=["Task (Metric)", "Single-Task", "Multi-Task (Ours)", "$\\Delta$ (MT$-$ST)"],
         rows=rows,
@@ -186,7 +198,10 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
 def generate_table3_ablations(runs: Sequence[Mapping[str, object]], out_path: Path) -> None:
     grouped: Dict[str, List[Mapping[str, float]]] = defaultdict(list)
     for r in runs:
-        if r.get("group") == "phase2_table3_ablations":
+        if r.get("group") == "phase2_table3_ablations" or r.get("model_key") in (
+            "wavlm_base_plus_gate",
+            "wavlm_base_plus_100hz",
+        ):
             grouped[str(r["model_key"])].append(r["metrics"])  # type: ignore[arg-type]
 
     rows: List[List[str]] = []

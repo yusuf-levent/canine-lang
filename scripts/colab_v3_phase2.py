@@ -51,11 +51,12 @@ def main() -> None:
         ])
         phases = "phase2_table2_singletask,paper_tables"
     elif wave == "2b":
-        # Bioacoustic AVES + 2 extra WavLM-Base+ seeds + controlled ablations (Tables 1 & 3)
+        # 3-seed WavLM-Base+ + bioacoustic AVES + controlled ablations (Tables 1 & 3)
         exp_ids = ",".join([
-            "phase2_table1_backbones__aves_bio__s42",
+            "phase2_table1_backbones__wavlm_base_plus__s42",
             "phase2_table1_backbones__wavlm_base_plus__s1337",
             "phase2_table1_backbones__wavlm_base_plus__s2025",
+            "phase2_table1_backbones__aves_bio__s42",
             "phase2_table3_ablations__no_clean__s42",
             "phase2_table3_ablations__barkseq_only__s42",
             "phase2_table3_ablations__no_ema_ls__s42",
