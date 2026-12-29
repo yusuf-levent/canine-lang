@@ -565,6 +565,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             "v3_a100_wavlm_large",
             "v3_a100_aves",
             "v3_l4_wavlm_base",
+            "v3_t4_wavlm_base",
+            "v3_t4_aves",
             "v3_smoke",
         ],
     )

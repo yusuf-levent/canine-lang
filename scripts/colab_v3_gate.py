@@ -43,9 +43,18 @@ def main() -> None:
 
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
-        print(f"[gpu] {torch.cuda.get_device_name(0)} | VRAM={props.total_memory / (1024**3):.1f} GB", flush=True)
+        vram_gb = props.total_memory / (1024**3)
+        print(f"[gpu] {torch.cuda.get_device_name(0)} | VRAM={vram_gb:.1f} GB", flush=True)
+        if vram_gb >= 35.0:
+            profile = "v3_a100_wavlm_base"
+        elif vram_gb >= 20.0:
+            profile = "v3_l4_wavlm_base"
+        else:
+            profile = "v3_t4_wavlm_base"
     else:
         print("[gpu] WARNING: CUDA not available!", flush=True)
+        profile = "cpu"
+    print(f"[gate] selected profile={profile}", flush=True)
 
     if not REPO_DIR.exists():
         _run(["git", "clone", "-b", BRANCH, "--single-branch", REPO_URL, str(REPO_DIR)])
@@ -68,9 +77,9 @@ def main() -> None:
         "--runs-dir", str(RUNS_DIR),
         "--paper-dir", str(PAPER_DIR),
         "--phase", "phase0_data,phase1_edbu_gate",
-        "--profile", "v3_l4_wavlm_base",
+        "--profile", profile,
         "--resume",
-        "--budget-minutes", "35",
+        "--budget-minutes", "60",
         "--stop-on-fail",
     ])
 
