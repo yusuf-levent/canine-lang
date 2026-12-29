@@ -40,7 +40,7 @@ def run_edbu_diagnostics(
     loader: DataLoader,
     device: torch.device,
     train_edbu_sequences: Optional[Sequence[Sequence[int]]] = None,
-    blank_penalties: Sequence[float] = (0.0, 0.5, 1.0, 1.5, 2.0),
+    blank_penalties: Sequence[float] = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0),
     beam_width: int = 10,
     lm_weight: float = 0.25,
     max_examples: int = 25,

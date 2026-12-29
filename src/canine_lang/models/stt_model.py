@@ -311,6 +311,7 @@ class CanineSTTModel(nn.Module):
         max_freq_mask_ratio: float = 0.15,
         active_heads: Optional[Sequence[str]] = None,
         enable_edbu_ctc: bool = True,
+        ctc_upsample_factor: int = 1,
     ) -> None:
         super().__init__()
         self.backbone_name = backbone_name
@@ -321,6 +322,7 @@ class CanineSTTModel(nn.Module):
         self.blank_penalty = float(blank_penalty)
         self.ctc_blank_bias_init = float(ctc_blank_bias_init)
         self.enable_edbu_ctc = bool(enable_edbu_ctc)
+        self.ctc_upsample_factor = max(1, int(ctc_upsample_factor))
         if active_heads is None:
             self.active_heads: List[str] = list(HEAD_NUM_CLASSES.keys())
         else:
@@ -407,6 +409,21 @@ class CanineSTTModel(nn.Module):
             num_layers=neck_layers,
             enable_nested_tensor=False,
         )
+        if self.ctc_upsample_factor > 1:
+            self.edbu_upsample: Optional[nn.Module] = nn.Sequential(
+                nn.ConvTranspose1d(
+                    neck_dim,
+                    neck_dim,
+                    kernel_size=self.ctc_upsample_factor * 2,
+                    stride=self.ctc_upsample_factor,
+                    padding=self.ctc_upsample_factor // 2,
+                ),
+                nn.GELU(),
+                nn.Conv1d(neck_dim, neck_dim, kernel_size=3, padding=1),
+                nn.GELU(),
+            )
+        else:
+            self.edbu_upsample = None
         self.edbu_head = nn.Linear(neck_dim, NUM_CTC_CLASSES)
         if self.ctc_blank_bias_init != 0.0:
             with torch.no_grad():
@@ -481,14 +498,20 @@ class CanineSTTModel(nn.Module):
 
         x = self.neck_proj(pooled_states)
         x = self.neck(x, src_key_padding_mask=~frame_mask)
-        edbu_logits = self.edbu_head(x)  # (B, T, 16)
+        if self.edbu_upsample is not None:
+            x_ctc = self.edbu_upsample(x.transpose(1, 2)).transpose(1, 2)
+            edbu_frame_lengths = (frame_lengths * self.ctc_upsample_factor).clamp(min=1, max=x_ctc.shape[1])
+            edbu_logits = self.edbu_head(x_ctc)
+        else:
+            edbu_frame_lengths = frame_lengths
+            edbu_logits = self.edbu_head(x)  # (B, T, 16)
 
         utt = self.asp(x, mask=frame_mask)
         utt = self.utt_proj(utt)
 
         out: Dict[str, torch.Tensor] = {
             "edbu_logits": edbu_logits,
-            "frame_lengths": frame_lengths,
+            "frame_lengths": edbu_frame_lengths,
             "embedding": utt,
         }
         for head_name, head_layer in self.heads.items():

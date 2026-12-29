@@ -9,18 +9,32 @@ defaults:
   max_epoch_samples: 20000
 
 groups:
-  # Gate 1: fast single-seed EDBU CTC check before launching expensive 3-seed runs
+    # Gate 1: fast single-seed EDBU CTC check before launching expensive 3-seed runs
   phase1_edbu_gate:
     - model_key: wavlm_base_plus_gate
-      table_label: "WavLM-Base+ (Gate)"
+      table_label: "WavLM-Base+ (50Hz Gate)"
       profile: v3_t4_wavlm_base
       epochs: 8
       seeds: [42]
       overrides:
         ctc_blank_bias_init: -2.0
+        ctc_upsample_factor: 1
         spec_augment: true
         ctc_decode_mode: beam
         blank_penalty: 0.8
+        use_clean_filter: true
+        mask_edbu_on_crop: true
+    - model_key: wavlm_base_plus_100hz
+      table_label: "WavLM-Base+ (100Hz CTC)"
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
+      overrides:
+        ctc_blank_bias_init: -2.0
+        ctc_upsample_factor: 2
+        spec_augment: true
+        ctc_decode_mode: beam
+        blank_penalty: 1.5
         use_clean_filter: true
         mask_edbu_on_crop: true
 

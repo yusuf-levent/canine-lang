@@ -45,6 +45,7 @@ def load_stt_from_checkpoint(ckpt_path: str | Path, device: str = "cpu") -> Cani
         spec_augment=False,
         active_heads=cfg.get("active_heads"),
         enable_edbu_ctc=bool(cfg.get("enable_edbu_ctc", True)),
+        ctc_upsample_factor=int(cfg.get("ctc_upsample_factor", 1)),
     )
     model.load_state_dict(ckpt["model_state"])
     model.to(device)

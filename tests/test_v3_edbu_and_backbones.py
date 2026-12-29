@@ -226,3 +226,16 @@ def test_length_bucket_batch_sampler_and_class_weight_power():
     w_strong = compute_class_weights(df, "env", ["indoor", "outdoor"], max_weight=8.0, power=0.75)
     assert w_sqrt is not None and w_strong is not None
     assert float(w_strong[1] / w_strong[0]) > float(w_sqrt[1] / w_sqrt[0])
+
+
+def test_ctc_upsample_2x_doubles_edbu_frames():
+    m1 = CanineSTTModel(backbone_type="dummy", neck_dim=64, neck_layers=1, neck_heads=4, ctc_upsample_factor=1)
+    m2 = CanineSTTModel(backbone_type="dummy", neck_dim=64, neck_layers=1, neck_heads=4, ctc_upsample_factor=2)
+    wavs = torch.randn(2, 8000)
+    lens = torch.tensor([8000, 5600], dtype=torch.long)
+    out1 = m1(wavs, waveform_lengths=lens)
+    out2 = m2(wavs, waveform_lengths=lens)
+    assert out2["edbu_logits"].shape[1] == out1["edbu_logits"].shape[1] * 2
+    assert torch.equal(out2["frame_lengths"], out1["frame_lengths"] * 2)
+    # Utterance-level heads remain identical shape
+    assert out2["activity"].shape == out1["activity"].shape

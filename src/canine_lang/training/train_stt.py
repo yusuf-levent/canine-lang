@@ -380,6 +380,7 @@ def train_stt(
         spec_augment=cfg.spec_augment,
         active_heads=cfg.active_heads,
         enable_edbu_ctc=cfg.enable_edbu_ctc,
+        ctc_upsample_factor=cfg.ctc_upsample_factor,
     ).to(device)
     ema = ModelEMA(model, decay=cfg.ema_decay) if cfg.ema_decay > 0.0 else None
 
@@ -469,11 +470,14 @@ def train_stt(
                     scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
                 if use_scaler:
+                    prev_scale = scaler.get_scale()
                     scaler.step(optimizer)
                     scaler.update()
+                    if scaler.get_scale() >= prev_scale:
+                        scheduler.step()
                 else:
                     optimizer.step()
-                scheduler.step()
+                    scheduler.step()
                 optimizer.zero_grad(set_to_none=True)
                 if ema is not None:
                     ema.update(model)
