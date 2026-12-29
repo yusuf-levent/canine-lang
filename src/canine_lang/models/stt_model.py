@@ -338,6 +338,9 @@ class CanineSTTModel(nn.Module):
             self.backbone = WavLMModel.from_pretrained(backbone_name)
             # Prevent WavLM layerdrop from dropping hidden states during training
             self.backbone.config.layerdrop = 0.0
+            # Disable WavLM's internal SpecAugment so short length-bucketed batches (T <= 10 frames)
+            # cannot trigger ValueError(mask_length >= sequence_length); we use FeatureSpecAugment instead.
+            self.backbone.config.apply_spec_augment = False
             if gradient_checkpointing and hasattr(self.backbone, "gradient_checkpointing_enable"):
                 self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
             self.hidden_size = int(self.backbone.config.hidden_size)
@@ -349,6 +352,8 @@ class CanineSTTModel(nn.Module):
             self.backbone = AutoModel.from_pretrained(backbone_name)
             if hasattr(self.backbone.config, "layerdrop"):
                 self.backbone.config.layerdrop = 0.0
+            if hasattr(self.backbone.config, "apply_spec_augment"):
+                self.backbone.config.apply_spec_augment = False
             if gradient_checkpointing and hasattr(self.backbone, "gradient_checkpointing_enable"):
                 self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
             self.hidden_size = int(getattr(self.backbone.config, "hidden_size", hidden_size))
