@@ -79,7 +79,7 @@ def main() -> None:
         "--phase", "phase0_data,phase1_edbu_gate",
         "--profile", profile,
         "--resume",
-        "--budget-minutes", "60",
+        "--budget-minutes", "65",
         "--stop-on-fail",
     ])
 

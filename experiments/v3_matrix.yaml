@@ -13,11 +13,11 @@ groups:
   phase1_edbu_gate:
     - model_key: wavlm_base_plus_gate
       table_label: "WavLM-Base+ (Gate)"
-      profile: v3_l4_wavlm_base
-      epochs: 6
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
-        ctc_blank_bias_init: -1.5
+        ctc_blank_bias_init: -2.0
         spec_augment: true
         ctc_decode_mode: beam
         blank_penalty: 0.8

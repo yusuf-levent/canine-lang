@@ -18,9 +18,10 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from canine_lang.config import STTConfig, get_stt_config
-from canine_lang.constants import HEAD_LABELS, HEAD_NUM_CLASSES
+from canine_lang.constants import CTC_BLANK_ID, HEAD_LABELS, HEAD_NUM_CLASSES
 from canine_lang.data.dataset import (
     CanineSTTDataset,
+    LengthBucketBatchSampler,
     build_balanced_sampler,
     collate_stt_batch,
     compute_class_weights,
@@ -112,6 +113,8 @@ def evaluate_stt(
     edbu_preds: List[List[int]] = []
     edbu_refs: List[List[int]] = []
     pred_records: List[Dict[str, object]] = []
+    total_ctc_frames = 0
+    blank_ctc_frames = 0
 
     for batch in loader:
         wavs = batch["waveforms"].to(device)
@@ -145,10 +148,18 @@ def evaluate_stt(
                     outputs["frame_lengths"],
                     blank_penalty=bp,
                 )
-            for p_seq, r_seq in zip(batch_decoded, batch["edbu_lists"]):
+            for p_seq, r_seq, row_logits, flen in zip(
+                batch_decoded,
+                batch["edbu_lists"],
+                outputs["edbu_logits"].detach(),
+                outputs["frame_lengths"].detach().cpu().tolist(),
+            ):
                 if len(r_seq) > 0:
                     edbu_preds.append(p_seq)
                     edbu_refs.append(r_seq)
+                    raw_top = torch.argmax(row_logits[: int(flen)], dim=-1)
+                    total_ctc_frames += int(raw_top.numel())
+                    blank_ctc_frames += int((raw_top == CTC_BLANK_ID).sum().item())
 
         if return_predictions:
             sids = batch.get("sample_ids", [])
@@ -186,6 +197,8 @@ def evaluate_stt(
     if enable_edbu:
         uer = compute_uer(edbu_preds, edbu_refs) if edbu_refs else 1.0
         metrics["edbu_uer"] = round(uer, 4)
+        if total_ctc_frames > 0:
+            metrics["edbu_blank_frac"] = round(float(blank_ctc_frames) / float(total_ctc_frames), 4)
     else:
         uer = 1.0
     mean_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
@@ -306,15 +319,31 @@ def train_stt(
         temperature=cfg.sampler_temperature,
         num_samples=cfg.max_epoch_samples,
     )
-    train_loader = DataLoader(
-        train_ds,
-        batch_size=cfg.batch_size,
-        shuffle=(sampler is None),
-        sampler=sampler,
-        num_workers=cfg.num_workers,
-        pin_memory=(device.type == "cuda"),
-        collate_fn=collate_stt_batch,
-    )
+    if cfg.length_bucket and "duration_sec" in train_df.columns and len(train_df) >= cfg.batch_size:
+        durations = train_df["duration_sec"].fillna(1.0).astype(float).clip(upper=cfg.max_duration_sec).tolist()
+        batch_sampler = LengthBucketBatchSampler(
+            durations=durations,
+            batch_size=cfg.batch_size,
+            base_sampler=sampler,
+            seed=cfg.seed,
+        )
+        train_loader = DataLoader(
+            train_ds,
+            batch_sampler=batch_sampler,
+            num_workers=cfg.num_workers,
+            pin_memory=(device.type == "cuda"),
+            collate_fn=collate_stt_batch,
+        )
+    else:
+        train_loader = DataLoader(
+            train_ds,
+            batch_size=cfg.batch_size,
+            shuffle=(sampler is None),
+            sampler=sampler,
+            num_workers=cfg.num_workers,
+            pin_memory=(device.type == "cuda"),
+            collate_fn=collate_stt_batch,
+        )
     val_loader = DataLoader(
         val_ds,
         batch_size=cfg.batch_size,
@@ -325,7 +354,14 @@ def train_stt(
     )
 
     class_weights = {
-        head: compute_class_weights(train_df, head, labels) for head, labels in HEAD_LABELS.items()
+        head: compute_class_weights(
+            train_df,
+            head,
+            labels,
+            max_weight=cfg.class_weight_max,
+            power=cfg.class_weight_power,
+        )
+        for head, labels in HEAD_LABELS.items()
     }
 
     model = CanineSTTModel(
@@ -488,9 +524,10 @@ def train_stt(
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
         uer_str = f"{chosen_metrics['edbu_uer']:.4f}" if "edbu_uer" in chosen_metrics else "n/a"
+        bf_str = f" (blank={chosen_metrics['edbu_blank_frac']:.2f})" if "edbu_blank_frac" in chosen_metrics else ""
         print(
             f"[STT Ep {epoch}/{cfg.epochs}] train_loss={train_loss:.4f} | "
-            f"mean_F1={chosen_metrics['mean_macro_f1']:.4f} | edbu_UER={uer_str} | "
+            f"mean_F1={chosen_metrics['mean_macro_f1']:.4f} | edbu_UER={uer_str}{bf_str} | "
             f"score={chosen_metrics['composite_score']:.4f}{' (EMA)' if used_ema else ''}"
         )
 

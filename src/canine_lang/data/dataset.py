@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import Dataset, WeightedRandomSampler
+from torch.utils.data import Dataset, Sampler, WeightedRandomSampler
 
 from canine_lang.audio_utils import get_audio_duration, load_audio
 from canine_lang.constants import HEAD_TO_ID, parse_edbu_sequence
@@ -172,13 +172,61 @@ def build_balanced_sampler(
     )
 
 
+class LengthBucketBatchSampler(Sampler[List[int]]):
+    """Groups sampled indices of similar duration into batches to eliminate padding waste.
+
+    Preserves balanced sampling by drawing `indices` from an optional base sampler
+    (e.g. `WeightedRandomSampler`) each epoch, sorting within mega-batches, forming
+    mini-batches, and shuffling mini-batch order.
+    """
+
+    def __init__(
+        self,
+        durations: Sequence[float],
+        batch_size: int,
+        base_sampler: Optional[Sampler[int]] = None,
+        mega_batch_mult: int = 24,
+        seed: int = 42,
+    ) -> None:
+        self.durations = np.asarray(durations, dtype=np.float32)
+        self.batch_size = max(1, int(batch_size))
+        self.base_sampler = base_sampler
+        self.mega_batch_size = max(self.batch_size, self.batch_size * int(mega_batch_mult))
+        self.seed = int(seed)
+        self._epoch = 0
+
+    def __iter__(self):
+        rng = np.random.default_rng(self.seed + self._epoch)
+        self._epoch += 1
+        if self.base_sampler is not None:
+            indices = list(iter(self.base_sampler))
+        else:
+            indices = rng.permutation(len(self.durations)).tolist()
+
+        batches: List[List[int]] = []
+        for start in range(0, len(indices), self.mega_batch_size):
+            chunk = indices[start : start + self.mega_batch_size]
+            chunk.sort(key=lambda idx: float(self.durations[idx]) if 0 <= idx < len(self.durations) else 0.0)
+            for b_start in range(0, len(chunk), self.batch_size):
+                batches.append(chunk[b_start : b_start + self.batch_size])
+
+        rng.shuffle(batches)
+        for batch in batches:
+            yield batch
+
+    def __len__(self) -> int:
+        total = len(self.base_sampler) if self.base_sampler is not None else len(self.durations)
+        return (total + self.batch_size - 1) // self.batch_size
+
+
 def compute_class_weights(
     df: pd.DataFrame,
     col: str,
     labels: Sequence[str],
     max_weight: float = 5.0,
+    power: float = 0.5,
 ) -> Optional[torch.Tensor]:
-    """Inverse-sqrt class weights tensor clipped to [0.25, max_weight]."""
+    """Inverse-power class weights tensor clipped to [0.25, max_weight]."""
     if df.empty or col not in df.columns:
         return None
     counts = df[col].dropna().astype(str).value_counts().to_dict()
@@ -192,7 +240,7 @@ def compute_class_weights(
         if c <= 0:
             raw.append(1.0)
         else:
-            raw.append((total / (n_cls * c)) ** 0.5)
+            raw.append((total / (n_cls * c)) ** float(power))
     weights = np.clip(np.array(raw, dtype=np.float32), 0.25, float(max_weight))
     weights = weights / max(float(weights.mean()), 1e-6)
     return torch.from_numpy(weights)

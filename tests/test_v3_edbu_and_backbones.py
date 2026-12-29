@@ -206,3 +206,23 @@ def test_evaluate_stt_respects_blank_penalty_and_edbu_debug(tmp_path: Path):
     assert "barkseq" in loaded["by_granularity"]
     assert loaded["beam_bigram_uer"] is not None
     assert len(dbg["examples"]) == 4
+
+
+def test_length_bucket_batch_sampler_and_class_weight_power():
+    from canine_lang.data.dataset import LengthBucketBatchSampler, compute_class_weights
+
+    durations = [0.3, 4.5, 0.35, 4.2, 0.4, 4.8, 0.32, 4.6]
+    sampler = LengthBucketBatchSampler(durations=durations, batch_size=4, mega_batch_mult=4, seed=42)
+    batches = list(sampler)
+    assert len(batches) == 2
+    # Each batch should cluster either short clips or long clips together
+    flat = [idx for b in batches for idx in b]
+    assert sorted(flat) == list(range(8))
+    b_spreads = [max(durations[i] for i in b) - min(durations[i] for i in b) for b in batches]
+    assert max(b_spreads) < 1.0
+
+    df = pd.DataFrame({"env": ["indoor"] * 90 + ["outdoor"] * 10})
+    w_sqrt = compute_class_weights(df, "env", ["indoor", "outdoor"], max_weight=8.0, power=0.5)
+    w_strong = compute_class_weights(df, "env", ["indoor", "outdoor"], max_weight=8.0, power=0.75)
+    assert w_sqrt is not None and w_strong is not None
+    assert float(w_strong[1] / w_strong[0]) > float(w_sqrt[1] / w_sqrt[0])
