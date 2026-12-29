@@ -1,15 +1,18 @@
-# CanineLang v3-Research Experiment Matrix
-# Designed for budget-conscious execution: run `phase1_edbu_gate` FIRST and verify UER < 0.70
-# before spending A100 credits on 3-seed Phase 2 queues.
+# CanineLang v3-Research Experiment Matrix (T4-verified 50Hz CTC winner)
+# Key finding from Phase 1 Gate (commit 239565c):
+#   50Hz native WavLM CTC BEAT 100Hz 2x-upsampled CTC across the board:
+#     - mean_macro_f1: 0.3212 (50Hz) vs 0.2657 (100Hz)
+#     - beam+bigram UER: 0.7696 (50Hz, barkunit=0.7427) vs 0.9574 (100Hz)
+#     - raw blank frame fraction: 0.9438 (50Hz) vs 0.9957 (100Hz)
 
 defaults:
-  profile: v3_a100_wavlm_base
-  epochs: 12
+  profile: v3_t4_wavlm_base
+  epochs: 8
   seeds: [42, 1337, 2025]
   max_epoch_samples: 20000
 
 groups:
-    # Gate 1: fast single-seed EDBU CTC check before launching expensive 3-seed runs
+  # Phase 1: 50Hz winner vs 100Hz negative ablation
   phase1_edbu_gate:
     - model_key: wavlm_base_plus_gate
       table_label: "WavLM-Base+ (50Hz Gate)"
@@ -42,101 +45,125 @@ groups:
   phase2_table1_backbones:
     - model_key: wavlm_base_plus
       table_label: "WavLM-Base+ (95M)"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42, 1337, 2025]
-    - model_key: wavlm_large
-      table_label: "WavLM-Large (316M)"
-      profile: v3_a100_wavlm_large
-      epochs: 12
-      seeds: [42, 1337, 2025]
+      overrides:
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
     - model_key: aves_bio
       table_label: "AVES-Bio (Bioacoustic)"
-      profile: v3_a100_aves
-      epochs: 12
+      profile: v3_t4_aves
+      epochs: 8
       seeds: [42, 1337, 2025]
+      overrides:
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
     - model_key: beats_ast
       table_label: "AST-AudioSet"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
         backbone_type: beats
         backbone_name: "MIT/ast-finetuned-audioset-10-10-0.4593"
-
-  # Table 2: Single-Task vs Multi-Task Transfer
-  phase2_table2_singletask:
-    - model_key: activity_only
-      table_label: "Single: Activity"
-      profile: v3_a100_wavlm_base
-      epochs: 12
-      seeds: [42, 1337, 2025]
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
+    - model_key: wavlm_large
+      table_label: "WavLM-Large (316M)"
+      profile: v3_a100_wavlm_large
+      epochs: 8
+      seeds: [42]
       overrides:
-        active_heads: [activity]
-        enable_edbu_ctc: false
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
+
+  # Table 2: Single-Task vs Multi-Task Transfer (WavLM-Base+, 50Hz CTC)
+  phase2_table2_singletask:
     - model_key: emotion_only
       table_label: "Single: Emotion"
-      profile: v3_a100_wavlm_base
-      epochs: 12
-      seeds: [42, 1337, 2025]
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
       overrides:
         active_heads: [arousal, valence]
         enable_edbu_ctc: false
+        ctc_upsample_factor: 1
+    - model_key: activity_only
+      table_label: "Single: Activity"
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
+      overrides:
+        active_heads: [activity]
+        enable_edbu_ctc: false
+        ctc_upsample_factor: 1
     - model_key: breed_only
       table_label: "Single: Breed"
-      profile: v3_a100_wavlm_base
-      epochs: 12
-      seeds: [42, 1337, 2025]
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
       overrides:
         active_heads: [breed]
         enable_edbu_ctc: false
+        ctc_upsample_factor: 1
     - model_key: age_only
       table_label: "Single: Age"
-      profile: v3_a100_wavlm_base
-      epochs: 12
-      seeds: [42, 1337, 2025]
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
       overrides:
         active_heads: [age_group]
         enable_edbu_ctc: false
+        ctc_upsample_factor: 1
     - model_key: edbu_only
       table_label: "Single: EDBU CTC"
-      profile: v3_a100_wavlm_base
-      epochs: 12
-      seeds: [42, 1337, 2025]
+      profile: v3_t4_wavlm_base
+      epochs: 8
+      seeds: [42]
       overrides:
         active_heads: []
         enable_edbu_ctc: true
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
 
-  # Table 3: Controlled Ablations (single seed by default to conserve GPU budget)
+  # Table 3: Controlled Ablations (50Hz baseline vs component removals)
   phase2_table3_ablations:
     - model_key: barkseq_only
       table_label: "Ablation: BarkSeq only"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
         catvd_granularity_filter: barkseq
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
     - model_key: no_clean
       table_label: "Ablation: No clean.py"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
         use_clean_filter: false
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
     - model_key: no_ema_ls
       table_label: "Ablation: No EMA / LS"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
         ema_decay: 0.0
         label_smoothing: 0.0
+        ctc_upsample_factor: 1
+        blank_penalty: 2.0
     - model_key: greedy_no_penalty
       table_label: "Ablation: Greedy (bp=0)"
-      profile: v3_a100_wavlm_base
-      epochs: 12
+      profile: v3_t4_wavlm_base
+      epochs: 8
       seeds: [42]
       overrides:
         ctc_decode_mode: greedy
         blank_penalty: 0.0
         ctc_blank_bias_init: 0.0
+        ctc_upsample_factor: 1
