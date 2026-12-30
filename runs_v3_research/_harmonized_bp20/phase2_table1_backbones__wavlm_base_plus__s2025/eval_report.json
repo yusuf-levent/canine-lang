@@ -33,6 +33,7 @@
     "edbu_uer": 0.8018,
     "edbu_blank_frac": 0.9456,
     "mean_macro_f1": 0.3203,
-    "composite_score": 0.2897
+    "composite_score": 0.2898,
+    "edbu_beam_bigram_uer": 0.8001
   }
 }

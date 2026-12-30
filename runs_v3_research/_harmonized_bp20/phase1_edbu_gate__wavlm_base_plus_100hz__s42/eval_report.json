@@ -30,9 +30,10 @@
     "breed_acc": 0.3515,
     "age_group_macro_f1": 0.1518,
     "age_group_acc": 0.2119,
-    "edbu_uer": 0.9385,
+    "edbu_uer": 0.9324,
     "edbu_blank_frac": 0.9957,
     "mean_macro_f1": 0.2657,
-    "composite_score": 0.2146
+    "composite_score": 0.2162,
+    "edbu_beam_bigram_uer": 0.9574
   }
 }

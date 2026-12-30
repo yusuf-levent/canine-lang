@@ -26,6 +26,17 @@ ENTRIES = {
 }
 
 
+def _recompute_composite(metrics: dict, mkey: str) -> None:
+    if "edbu_uer" not in metrics or metrics["edbu_uer"] is None:
+        return
+    uer = float(metrics["edbu_uer"])
+    edbu_bonus = max(0.0, 1.0 - min(uer, 1.0))
+    if mkey == "edbu_only":
+        metrics["composite_score"] = round(edbu_bonus, 4)
+    elif isinstance(metrics.get("mean_macro_f1"), (int, float)):
+        metrics["composite_score"] = round(0.75 * float(metrics["mean_macro_f1"]) + 0.25 * edbu_bonus, 4)
+
+
 def main() -> None:
     root = Path("runs_v3_research")
     state = {"experiments": {}}
@@ -44,10 +55,11 @@ def main() -> None:
         if dp.exists():
             d = json.loads(dp.read_text(encoding="utf-8"))
             matched_bp20 = d.get("greedy_blank_penalty_sweep", {}).get("bp_2.00", {}).get("uer")
-            if matched_bp20 is not None and mkey != "wavlm_base_plus_100hz":
+            if matched_bp20 is not None:
                 tm["edbu_uer_raw_eval"] = tm.get("edbu_uer")
                 tm["edbu_uer"] = float(matched_bp20)
-            if mkey != "wavlm_base_plus_100hz" and d.get("beam_bigram_uer") is not None:
+                _recompute_composite(tm, mkey)
+            if d.get("beam_bigram_uer") is not None:
                 tm["edbu_beam_bigram_uer"] = float(d["beam_bigram_uer"])
         if mkey == "wavlm_base_plus":
             wavlm_by_seed[seed] = tm
@@ -73,11 +85,14 @@ def main() -> None:
         rdir = Path(rec["run_dir"])
         ev = json.loads((rdir / "eval_report.json").read_text(encoding="utf-8"))
         dp = rdir / "edbu_debug_report.json"
-        if dp.exists() and "test" in ev and rec["model_key"] != "wavlm_base_plus_100hz":
+        if dp.exists() and "test" in ev:
             d = json.loads(dp.read_text(encoding="utf-8"))
             bp20 = d.get("greedy_blank_penalty_sweep", {}).get("bp_2.00", {}).get("uer")
             if bp20 is not None:
                 ev["test"]["edbu_uer"] = float(bp20)
+                _recompute_composite(ev["test"], rec["model_key"])
+            if d.get("beam_bigram_uer") is not None:
+                ev["test"]["edbu_beam_bigram_uer"] = float(d["beam_bigram_uer"])
         h_run = harmonized_dir / eid
         h_run.mkdir(parents=True, exist_ok=True)
         (h_run / "eval_report.json").write_text(json.dumps(ev, indent=2), encoding="utf-8")

@@ -1,19 +1,20 @@
 \begin{table}[t]
 \centering
-\caption{Single-task vs. unified multi-task transfer on held-out test splits (WavLM-Base+, 50 Hz CTC).}
+\caption{Single-task vs.\ unified multi-task transfer on held-out test splits (WavLM-Base+, 50 Hz CTC; bold marks the better score per row).}
 \label{tab:multitask}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 Task (Metric) & Single-Task & Multi-Task (Ours) & $\Delta$ (MT$-$ST) \\
 \midrule
-Activity (F1 $\uparrow$) & 0.2242 & 0.2447 $\pm$ 0.0013 & +0.0205 \\
+Activity (F1 $\uparrow$) & 0.2242 & \textbf{0.2447 $\pm$ 0.0013} & +0.0205 \\
 Environment (F1 $\uparrow$) & -- & 0.2142 $\pm$ 0.0172 & -- \\
-Arousal (F1 $\uparrow$) & 0.4725 & 0.4881 $\pm$ 0.0263 & +0.0156 \\
-Valence (F1 $\uparrow$) & 0.3817 & 0.4150 $\pm$ 0.0252 & +0.0333 \\
-Breed (F1 $\uparrow$) & 0.3876 & 0.3592 $\pm$ 0.0314 & -0.0284 \\
-Age (F1 $\uparrow$) & 0.1460 & 0.1471 $\pm$ 0.0118 & +0.0011 \\
-EDBU (UER $\downarrow$) & 0.7956 & 0.8050 $\pm$ 0.0044 & +0.0094 \\
+Arousal (F1 $\uparrow$) & 0.4725 & \textbf{0.4881 $\pm$ 0.0263} & +0.0156 \\
+Valence (F1 $\uparrow$) & 0.3817 & \textbf{0.4150 $\pm$ 0.0252} & +0.0333 \\
+Breed (F1 $\uparrow$) & \textbf{0.3876} & 0.3592 $\pm$ 0.0314 & -0.0284 \\
+Age (F1 $\uparrow$) & 0.1460 & \textbf{0.1471 $\pm$ 0.0118} & +0.0011 \\
+EDBU Greedy (UER, bp=2.0 $\downarrow$) & \textbf{0.7956} & 0.8050 $\pm$ 0.0044 & +0.0094 \\
+EDBU Beam+Bigram (UER $\downarrow$) & 0.7969 & \textbf{0.7937 $\pm$ 0.0216} & -0.0032 \\
 \bottomrule
 \end{tabular}%
 }

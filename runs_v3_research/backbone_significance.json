@@ -62,11 +62,11 @@
       "max": 0.3822
     },
     "composite_score": {
-      "mean": 0.2758,
-      "std": 0.0122,
+      "mean": 0.2823,
+      "std": 0.0133,
       "n": 3.0,
       "min": 0.267,
-      "max": 0.2897
+      "max": 0.2901
     },
     "edbu_beam_bigram_uer": {
       "mean": 0.7937,
@@ -307,9 +307,9 @@
       "p_value": 0.00397
     },
     "composite_score": {
-      "diff_mean": 0.01353,
-      "t_stat": 1.8743,
-      "p_value": 0.20174
+      "diff_mean": 0.02003,
+      "t_stat": 10.9929,
+      "p_value": 0.00817
     }
   }
 }

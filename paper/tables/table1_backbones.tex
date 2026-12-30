@@ -1,14 +1,14 @@
 \begin{table*}[t]
 \centering
-\caption{Backbone comparison on held-out speaker/group-disjoint evaluation splits (mean $\pm$ std across seeds).}
+\caption{Backbone comparison on held-out speaker- and group-disjoint test splits (mean $\pm$ std across matched seeds 42, 1337, 2025; greedy EDBU UER harmonized at blank penalty 2.0). Bold denotes best mean per column; paired two-sided $t$-test: $^{*}p<0.05$, $^{**}p<0.01$.}
 \label{tab:backbones}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lccccccc}
+\begin{tabular}{lccccccccc}
 \toprule
-Backbone & Seeds & Mean F1 $\uparrow$ & EDBU UER $\downarrow$ & Act F1 & Aro F1 & Val F1 & Breed F1 \\
+Backbone & Seeds & Mean F1 $\uparrow$ & Greedy UER $\downarrow$ & Beam+BG UER $\downarrow$ & Act F1 & Env F1 & Aro F1 & Val F1 & Breed F1 \\
 \midrule
-aves\_bio & 3 & 0.2899 $\pm$ 0.0118 & 0.8206 $\pm$ 0.0126 & 0.1933 $\pm$ 0.0154 & 0.4719 $\pm$ 0.0214 & 0.4312 $\pm$ 0.0272 & 0.3428 $\pm$ 0.0340 \\
-wavlm\_base\_plus & 3 & 0.3114 $\pm$ 0.0162 & 0.8050 $\pm$ 0.0044 & 0.2447 $\pm$ 0.0013 & 0.4881 $\pm$ 0.0263 & 0.4150 $\pm$ 0.0252 & 0.3592 $\pm$ 0.0314 \\
+WavLM-Base+ & 3 & \textbf{0.3114 $\pm$ 0.0162}$^{*}$ & \textbf{0.8050 $\pm$ 0.0044} & \textbf{0.7937 $\pm$ 0.0216}$^{**}$ & \textbf{0.2447 $\pm$ 0.0013}$^{*}$ & \textbf{0.2142 $\pm$ 0.0172}$^{*}$ & \textbf{0.4881 $\pm$ 0.0263} & 0.4150 $\pm$ 0.0252 & \textbf{0.3592 $\pm$ 0.0314} \\
+AVES-Bio & 3 & 0.2899 $\pm$ 0.0118 & 0.8206 $\pm$ 0.0126 & 0.8714 $\pm$ 0.0206 & 0.1933 $\pm$ 0.0154 & 0.1638 $\pm$ 0.0072 & 0.4719 $\pm$ 0.0214 & \textbf{0.4312 $\pm$ 0.0272} & 0.3428 $\pm$ 0.0340 \\
 \bottomrule
 \end{tabular}%
 }

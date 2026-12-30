@@ -177,7 +177,7 @@
       "run_dir": "runs_v3_research/phase1_100hz",
       "status": "done",
       "test_mean_macro_f1": 0.2657,
-      "test_edbu_uer": 0.9385,
+      "test_edbu_uer": 0.9324,
       "test_edbu_uer_bp20": 0.9324
     }
   }

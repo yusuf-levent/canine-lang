@@ -177,7 +177,7 @@
       "run_dir": "runs_v3_research\\_harmonized_bp20\\phase1_edbu_gate__wavlm_base_plus_100hz__s42",
       "status": "done",
       "test_mean_macro_f1": 0.2657,
-      "test_edbu_uer": 0.9385,
+      "test_edbu_uer": 0.9324,
       "test_edbu_uer_bp20": 0.9324
     }
   }

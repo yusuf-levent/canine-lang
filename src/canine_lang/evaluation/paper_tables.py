@@ -20,9 +20,17 @@ import numpy as np
 from sklearn.metrics import confusion_matrix
 
 from canine_lang.constants import HEAD_LABELS
-from canine_lang.evaluation.stats import aggregate_seed_metrics
+from canine_lang.evaluation.stats import aggregate_seed_metrics, paired_seed_ttest
 
 _TABLE_HEADS = ["activity", "environment", "arousal", "valence", "breed", "age_group"]
+_DISPLAY_NAMES = {
+    "wavlm_base_plus": "WavLM-Base+",
+    "aves_bio": "AVES-Bio",
+    "barkseq_only": "BarkSeq-only",
+    "no_clean": "No Acoustic Filter",
+    "no_ema_ls": "No EMA / Label Smoothing",
+    "wavlm_base_plus_100hz": "100 Hz CTC Upsampling",
+}
 
 
 def _fmt_mean_std(stats_map: Mapping[str, Mapping[str, float]], key: str) -> str:
@@ -84,6 +92,12 @@ def _load_runs_from_dir(runs_dir: Path) -> List[Dict[str, object]]:
     return runs
 
 
+def _display_name(key: str) -> str:
+    if key in _DISPLAY_NAMES:
+        return _DISPLAY_NAMES[key]
+    return _latex_escape(key)
+
+
 def _write_booktabs_table(
     path: Path,
     caption: str,
@@ -91,11 +105,13 @@ def _write_booktabs_table(
     headers: Sequence[str],
     rows: Sequence[Sequence[str]],
     wide: bool = False,
+    midrule_after_indices: Sequence[int] = (),
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     col_spec = "l" + "c" * (len(headers) - 1)
     env = "table*" if wide else "table"
     width_cmd = "\\textwidth" if wide else "\\columnwidth"
+    midrule_set = set(midrule_after_indices)
     lines = [
         f"\\begin{{{env}}}[t]",
         "\\centering",
@@ -107,8 +123,10 @@ def _write_booktabs_table(
         " & ".join(headers) + " \\\\",
         "\\midrule",
     ]
-    for r in rows:
+    for idx, r in enumerate(rows):
         lines.append(" & ".join(r) + " \\\\")
+        if idx in midrule_set and idx < len(rows) - 1:
+            lines.append("\\midrule")
     lines += [
         "\\bottomrule",
         "\\end{tabular}%",
@@ -125,33 +143,97 @@ def _latex_escape(text: str) -> str:
 
 def generate_table1_backbones(runs: Sequence[Mapping[str, object]], out_path: Path) -> None:
     grouped: Dict[str, List[Mapping[str, float]]] = defaultdict(list)
+    grouped_by_seed: Dict[str, Dict[int, Mapping[str, float]]] = defaultdict(dict)
     for r in runs:
         if r.get("group") in ("phase2_table1_backbones", "phase1_edbu_gate", ""):
-            grouped[str(r["model_key"])].append(r["metrics"])  # type: ignore[arg-type]
+            mkey = str(r["model_key"])
+            metrics = r["metrics"]  # type: ignore[assignment]
+            grouped[mkey].append(metrics)
+            try:
+                grouped_by_seed[mkey][int(r.get("seed", 42))] = metrics  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                pass
+
+    metric_specs = [
+        ("mean_macro_f1", True),
+        ("edbu_uer", False),
+        ("edbu_beam_bigram_uer", False),
+        ("activity_macro_f1", True),
+        ("environment_macro_f1", True),
+        ("arousal_macro_f1", True),
+        ("valence_macro_f1", True),
+        ("breed_macro_f1", True),
+    ]
+    headers = [
+        "Backbone",
+        "Seeds",
+        "Mean F1 $\\uparrow$",
+        "Greedy UER $\\downarrow$",
+        "Beam+BG UER $\\downarrow$",
+        "Act F1",
+        "Env F1",
+        "Aro F1",
+        "Val F1",
+        "Breed F1",
+    ]
+
+    priority = {"wavlm_base_plus": 0, "aves_bio": 1}
+    ordered_keys = sorted(grouped.keys(), key=lambda k: (priority.get(k, 99), k))
+    aggs = {k: aggregate_seed_metrics(grouped[k]) for k in ordered_keys}
+
+    # Paired two-sided t-test when comparing exactly two backbones across >= 2 matched seeds
+    sig_stars: Dict[str, str] = {}
+    if len(ordered_keys) == 2:
+        k_a, k_b = ordered_keys[0], ordered_keys[1]
+        shared_seeds = sorted(set(grouped_by_seed[k_a]) & set(grouped_by_seed[k_b]))
+        if len(shared_seeds) >= 2:
+            for m_key, _ in metric_specs:
+                va = [grouped_by_seed[k_a][s].get(m_key) for s in shared_seeds]
+                vb = [grouped_by_seed[k_b][s].get(m_key) for s in shared_seeds]
+                if all(isinstance(v, (int, float)) for v in va) and all(isinstance(v, (int, float)) for v in vb):
+                    tt = paired_seed_ttest([float(v) for v in vb], [float(v) for v in va])
+                    p_val = tt["p_value"]
+                    if p_val < 0.01:
+                        sig_stars[m_key] = "$^{**}$"
+                    elif p_val < 0.05:
+                        sig_stars[m_key] = "$^{*}$"
+
+    best_by_metric: Dict[str, str] = {}
+    if len(ordered_keys) >= 2:
+        for m_key, higher_is_better in metric_specs:
+            candidates = [
+                (aggs[k][m_key]["mean"], k)
+                for k in ordered_keys
+                if m_key in aggs[k]
+            ]
+            if len(candidates) >= 2:
+                best_val, best_k = (max if higher_is_better else min)(candidates, key=lambda pair: pair[0])
+                # Only mark a unique winner
+                if sum(1 for v, _ in candidates if abs(v - best_val) < 1e-12) == 1:
+                    best_by_metric[m_key] = best_k
 
     rows: List[List[str]] = []
-    if not grouped:
-        rows.append(["(no completed runs)", "--", "--", "--", "--", "--", "--", "--"])
+    if not ordered_keys:
+        rows.append(["(no completed runs)"] + ["--"] * (len(headers) - 1))
     else:
-        for model_key, mlist in sorted(grouped.items()):
-            agg = aggregate_seed_metrics(mlist)
-            rows.append(
-                [
-                    _latex_escape(model_key),
-                    str(len(mlist)),
-                    _fmt_mean_std(agg, "mean_macro_f1"),
-                    _fmt_mean_std(agg, "edbu_uer"),
-                    _fmt_mean_std(agg, "activity_macro_f1"),
-                    _fmt_mean_std(agg, "arousal_macro_f1"),
-                    _fmt_mean_std(agg, "valence_macro_f1"),
-                    _fmt_mean_std(agg, "breed_macro_f1"),
-                ]
-            )
+        for model_key in ordered_keys:
+            agg = aggs[model_key]
+            row = [_display_name(model_key), str(len(grouped[model_key]))]
+            for m_key, _ in metric_specs:
+                cell = _fmt_mean_std(agg, m_key)
+                if best_by_metric.get(m_key) == model_key and cell != "--":
+                    cell = f"\\textbf{{{cell}}}{sig_stars.get(m_key, '')}"
+                row.append(cell)
+            rows.append(row)
     _write_booktabs_table(
         out_path,
-        caption="Backbone comparison on held-out speaker/group-disjoint evaluation splits (mean $\\pm$ std across seeds).",
+        caption=(
+            "Backbone comparison on held-out speaker- and group-disjoint test splits "
+            "(mean $\\pm$ std across matched seeds 42, 1337, 2025; greedy EDBU UER harmonized at blank penalty 2.0). "
+            "Bold denotes best mean per column; paired two-sided $t$-test: $^{*}p<0.05$, $^{**}p<0.01$."
+        ),
         label="tab:backbones",
-        headers=["Backbone", "Seeds", "Mean F1 $\\uparrow$", "EDBU UER $\\downarrow$", "Act F1", "Aro F1", "Val F1", "Breed F1"],
+        headers=headers,
         rows=rows,
         wide=True,
     )
@@ -177,31 +259,43 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
 
     mt_agg = aggregate_seed_metrics(mt_metrics) if mt_metrics else {}  # type: ignore[arg-type]
     task_specs = [
-        ("activity_only", "activity_macro_f1", "Activity (F1 $\\uparrow$)"),
-        ("environment_only", "environment_macro_f1", "Environment (F1 $\\uparrow$)"),
-        ("emotion_only", "arousal_macro_f1", "Arousal (F1 $\\uparrow$)"),
-        ("emotion_only", "valence_macro_f1", "Valence (F1 $\\uparrow$)"),
-        ("breed_only", "breed_macro_f1", "Breed (F1 $\\uparrow$)"),
-        ("age_only", "age_group_macro_f1", "Age (F1 $\\uparrow$)"),
-        ("edbu_only", "edbu_uer", "EDBU (UER $\\downarrow$)"),
+        ("activity_only", "activity_macro_f1", "Activity (F1 $\\uparrow$)", True),
+        ("environment_only", "environment_macro_f1", "Environment (F1 $\\uparrow$)", True),
+        ("emotion_only", "arousal_macro_f1", "Arousal (F1 $\\uparrow$)", True),
+        ("emotion_only", "valence_macro_f1", "Valence (F1 $\\uparrow$)", True),
+        ("breed_only", "breed_macro_f1", "Breed (F1 $\\uparrow$)", True),
+        ("age_only", "age_group_macro_f1", "Age (F1 $\\uparrow$)", True),
+        ("edbu_only", "edbu_uer", "EDBU Greedy (UER, bp=2.0 $\\downarrow$)", False),
+        ("edbu_only", "edbu_beam_bigram_uer", "EDBU Beam+Bigram (UER $\\downarrow$)", False),
     ]
     rows: List[List[str]] = []
-    for st_key, metric_key, disp in task_specs:
+    for st_key, metric_key, disp, higher_is_better in task_specs:
         st_agg = aggregate_seed_metrics(st_by_key.get(st_key, []))
         st_str = _fmt_mean_std(st_agg, metric_key)
         mt_str = _fmt_mean_std(mt_agg, metric_key)
         if st_key == "environment_only" and not st_agg and metric_key not in mt_agg:
             continue
+        if metric_key == "edbu_beam_bigram_uer" and metric_key not in st_agg and metric_key not in mt_agg:
+            continue
         if metric_key in st_agg and metric_key in mt_agg:
-            delta = mt_agg[metric_key]["mean"] - st_agg[metric_key]["mean"]
+            mt_val = mt_agg[metric_key]["mean"]
+            st_val = st_agg[metric_key]["mean"]
+            delta = mt_val - st_val
             delta_str = f"{delta:+.4f}"
+            if (higher_is_better and mt_val > st_val) or ((not higher_is_better) and mt_val < st_val):
+                mt_str = f"\\textbf{{{mt_str}}}"
+            elif (higher_is_better and st_val > mt_val) or ((not higher_is_better) and st_val < mt_val):
+                st_str = f"\\textbf{{{st_str}}}"
         else:
             delta_str = "--"
         rows.append([disp, st_str, mt_str, delta_str])
 
     _write_booktabs_table(
         out_path,
-        caption="Single-task vs. unified multi-task transfer on held-out test splits (WavLM-Base+, 50 Hz CTC).",
+        caption=(
+            "Single-task vs.\\ unified multi-task transfer on held-out test splits "
+            "(WavLM-Base+, 50 Hz CTC; bold marks the better score per row)."
+        ),
         label="tab:multitask",
         headers=["Task (Metric)", "Single-Task", "Multi-Task (Ours)", "$\\Delta$ (MT$-$ST)"],
         rows=rows,
@@ -210,33 +304,74 @@ def generate_table2_multitask(runs: Sequence[Mapping[str, object]], out_path: Pa
 
 def generate_table3_ablations(runs: Sequence[Mapping[str, object]], out_path: Path) -> None:
     grouped: Dict[str, List[Mapping[str, float]]] = defaultdict(list)
+    ref_3seed: List[Mapping[str, float]] = []
+    ref_s42: List[Mapping[str, float]] = []
     for r in runs:
-        if r.get("group") == "phase2_table3_ablations" or r.get("model_key") in (
+        mkey = str(r.get("model_key", ""))
+        if r.get("group") == "phase2_table1_backbones" and mkey == "wavlm_base_plus":
+            ref_3seed.append(r["metrics"])  # type: ignore[arg-type]
+            if str(r.get("seed", "")) == "42":
+                ref_s42.append(r["metrics"])  # type: ignore[arg-type]
+        if r.get("group") == "phase2_table3_ablations" or mkey in (
             "wavlm_base_plus_gate",
             "wavlm_base_plus_100hz",
         ):
-            grouped[str(r["model_key"])].append(r["metrics"])  # type: ignore[arg-type]
+            grouped[mkey].append(r["metrics"])  # type: ignore[arg-type]
+
+    entries: List[tuple[str, Dict[str, Dict[str, float]]]] = []
+    midrule_after: List[int] = []
+    if ref_3seed:
+        entries.append(("Full Multi-Task (WavLM-Base+, 3-seed)", aggregate_seed_metrics(ref_3seed)))
+    if ref_s42:
+        entries.append(("Full Multi-Task (WavLM-Base+, s42)", aggregate_seed_metrics(ref_s42)))
+    if entries and grouped:
+        midrule_after.append(len(entries) - 1)
+
+    ablation_order = {
+        "barkseq_only": 0,
+        "no_clean": 1,
+        "no_ema_ls": 2,
+        "wavlm_base_plus_100hz": 3,
+    }
+    for key in sorted(grouped.keys(), key=lambda k: (ablation_order.get(k, 99), k)):
+        entries.append((_display_name(key), aggregate_seed_metrics(grouped[key])))
+
+    metric_specs = [
+        ("mean_macro_f1", True),
+        ("edbu_uer", False),
+        ("composite_score", True),
+    ]
+    best_by_metric: Dict[str, int] = {}
+    if len(entries) >= 2:
+        for m_key, higher_is_better in metric_specs:
+            cands = [(agg[m_key]["mean"], idx) for idx, (_, agg) in enumerate(entries) if m_key in agg]
+            if len(cands) >= 2:
+                best_val, best_idx = (max if higher_is_better else min)(cands, key=lambda pair: pair[0])
+                if sum(1 for v, _ in cands if abs(v - best_val) < 1e-12) == 1:
+                    best_by_metric[m_key] = best_idx
 
     rows: List[List[str]] = []
-    if not grouped:
+    if not entries:
         rows.append(["(no completed ablation runs)", "--", "--", "--"])
     else:
-        for key, mlist in sorted(grouped.items()):
-            agg = aggregate_seed_metrics(mlist)
-            rows.append(
-                [
-                    _latex_escape(key),
-                    _fmt_mean_std(agg, "mean_macro_f1"),
-                    _fmt_mean_std(agg, "edbu_uer"),
-                    _fmt_mean_std(agg, "composite_score"),
-                ]
-            )
+        for idx, (label_str, agg) in enumerate(entries):
+            row = [label_str]
+            for m_key, _ in metric_specs:
+                cell = _fmt_mean_std(agg, m_key)
+                if best_by_metric.get(m_key) == idx and cell != "--":
+                    cell = f"\\textbf{{{cell}}}"
+                row.append(cell)
+            rows.append(row)
     _write_booktabs_table(
         out_path,
-        caption="Ablation study isolating data granularity, acoustic cleaning, regularization, and CTC decoding.",
+        caption=(
+            "Ablation study isolating data granularity, acoustic cleaning, regularization, and CTC frame rate "
+            "(all single-seed ablations use seed 42; greedy EDBU UER harmonized at bp=2.0)."
+        ),
         label="tab:ablations",
         headers=["Configuration", "Mean F1 $\\uparrow$", "EDBU UER $\\downarrow$", "Composite $\\uparrow$"],
         rows=rows,
+        midrule_after_indices=midrule_after,
     )
 
 
@@ -354,7 +489,7 @@ def _plot_ablation_bar(runs: Sequence[Mapping[str, object]], fig_dir: Path) -> O
         txt = f"{m:.3f}" if s == 0 else f"{m:.3f}\n±{s:.3f}"
         ax.text(i, m + s + 0.008, txt, ha="center", va="bottom", fontsize=7)
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=20, ha="right", fontsize=8)
+    ax.set_xticklabels([_DISPLAY_NAMES.get(k, k) for k in labels], rotation=18, ha="right", fontsize=8)
     ax.set_ylabel("Held-Out Test Mean Macro-F1 (6 heads)")
     ax.set_ylim(0, max(m + s for m, s in zip(means, stds)) + 0.055)
     ax.set_title("Multi-Task Backbones & Controlled Ablations (Mean Macro-F1)")

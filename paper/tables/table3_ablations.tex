@@ -1,16 +1,19 @@
 \begin{table}[t]
 \centering
-\caption{Ablation study isolating data granularity, acoustic cleaning, regularization, and CTC decoding.}
+\caption{Ablation study isolating data granularity, acoustic cleaning, regularization, and CTC frame rate (all single-seed ablations use seed 42; greedy EDBU UER harmonized at bp=2.0).}
 \label{tab:ablations}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 Configuration & Mean F1 $\uparrow$ & EDBU UER $\downarrow$ & Composite $\uparrow$ \\
 \midrule
-barkseq\_only & 0.3244 & 0.8031 & 0.2925 \\
-no\_clean & 0.3119 & 0.7958 & 0.2849 \\
-no\_ema\_ls & 0.2967 & 0.8086 & 0.2704 \\
-wavlm\_base\_plus\_100hz & 0.2657 & 0.9385 & 0.2146 \\
+Full Multi-Task (WavLM-Base+, 3-seed) & 0.3114 $\pm$ 0.0162 & 0.8050 $\pm$ 0.0044 & 0.2823 $\pm$ 0.0133 \\
+Full Multi-Task (WavLM-Base+, s42) & 0.3212 & 0.8032 & 0.2901 \\
+\midrule
+BarkSeq-only & \textbf{0.3244} & 0.8031 & \textbf{0.2925} \\
+No Acoustic Filter & 0.3119 & \textbf{0.7958} & 0.2850 \\
+No EMA / Label Smoothing & 0.2967 & 0.8086 & 0.2704 \\
+100 Hz CTC Upsampling & 0.2657 & 0.9324 & 0.2162 \\
 \bottomrule
 \end{tabular}%
 }

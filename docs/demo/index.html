@@ -150,7 +150,8 @@
           <tr><td>Arousal (macro-F1 ↑)</td><td>0.4725</td><td>0.4881 &plusmn; 0.0263</td><td class="pos">+0.0156</td></tr>
           <tr><td>Valence (macro-F1 ↑)</td><td>0.3817</td><td>0.4150 &plusmn; 0.0252</td><td class="pos">+0.0333</td></tr>
           <tr><td>Age Group (macro-F1 ↑)</td><td>0.1460</td><td>0.1471 &plusmn; 0.0118</td><td class="pos">+0.0011</td></tr>
-          <tr><td>EDBU (beam+bigram UER ↓)</td><td>0.7969</td><td>0.7937 &plusmn; 0.0216</td><td class="pos">-0.0032</td></tr>
+          <tr><td>EDBU Greedy (UER, bp=2.0 ↓)</td><td class="best">0.7956</td><td>0.8050 &plusmn; 0.0044</td><td class="neg">+0.0094</td></tr>
+          <tr><td>EDBU Beam+Bigram (UER ↓)</td><td>0.7969</td><td class="best">0.7937 &plusmn; 0.0216</td><td class="pos">-0.0032</td></tr>
           <tr><td>Breed (macro-F1 ↑)</td><td>0.3876</td><td>0.3592 &plusmn; 0.0314</td><td class="neg">-0.0284</td></tr>
         </tbody>
       </table>
@@ -164,13 +165,13 @@
         </thead>
         <tbody>
           <tr><td class="best">barkseq_only</td><td class="best">0.3244</td><td>0.8031</td><td class="best">0.2925</td><td>Best overall; longer sequences carry richer context</td></tr>
-          <tr><td>wavlm_base_plus (baseline v3)</td><td>0.3212</td><td>0.8032</td><td>0.2707*</td><td>Beam+bigram UER = 0.7696 (BarkUnit: 0.7427)</td></tr>
-          <tr><td>no_clean (all noisy clips)</td><td>0.3119</td><td class="best">0.7958</td><td>0.2849</td><td>Noisy clips help STT robustness; reserve clean.py for TTS</td></tr>
+          <tr><td>wavlm_base_plus (s42 ref)</td><td>0.3212</td><td>0.8032</td><td>0.2901</td><td>Beam+bigram UER = 0.7696 (BarkUnit: 0.7427)</td></tr>
+          <tr><td>no_clean (all noisy clips)</td><td>0.3119</td><td class="best">0.7958</td><td>0.2850</td><td>Noisy clips help STT robustness; reserve clean.py for TTS</td></tr>
           <tr><td>no_ema_ls</td><td>0.2967</td><td>0.8086</td><td>0.2704</td><td>EMA + label smoothing add +0.0245 F1</td></tr>
-          <tr><td>100hz_ctc (2&times; upsample)</td><td class="neg">0.2657</td><td class="neg">0.9324</td><td class="neg">0.2146</td><td>Rescued 6.32%&rarr;0.10% T&lt;L clips but worsened blank collapse (0.9957)</td></tr>
+          <tr><td>100hz_ctc (2&times; upsample)</td><td class="neg">0.2657</td><td class="neg">0.9324</td><td class="neg">0.2162</td><td>Rescued 6.32%&rarr;0.10% T&lt;L clips but worsened blank collapse (0.9957)</td></tr>
         </tbody>
       </table>
-      <p style="font-size:0.8rem;color:var(--muted);margin:10px 0 0;">*Raw composite logged at bp=0.8 during gate run; harmonized bp=2.0 greedy UER shown in column 3.</p>
+      <p style="font-size:0.8rem;color:var(--muted);margin:10px 0 0;">All greedy EDBU UER and composite scores are harmonized apples-to-apples at bp=2.0.</p>
     </div>
 
     <h2>Figures</h2>
