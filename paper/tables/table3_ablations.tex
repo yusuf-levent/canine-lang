@@ -1,0 +1,15 @@
+\begin{table}[t]
+\centering
+\caption{Ablation study isolating data granularity, acoustic cleaning, regularization, and CTC decoding.}
+\label{tab:ablations}
+\begin{tabular}{lccc}
+\toprule
+Configuration & Mean F1 $\uparrow$ & EDBU UER $\downarrow$ & Composite $\uparrow$ \\
+\midrule
+barkseq\_only & 0.3244 & 0.8031 & 0.2925 \\
+no\_clean & 0.3119 & 0.7958 & 0.2849 \\
+no\_ema\_ls & 0.2967 & 0.8086 & 0.2704 \\
+wavlm\_base\_plus\_100hz & 0.2657 & 0.9385 & 0.2146 \\
+\bottomrule
+\end{tabular}
+\end{table}

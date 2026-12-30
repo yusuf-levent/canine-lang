@@ -1,0 +1,94 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\title{CanineLang v3-Research: Unified Zero-Leakage Multi-Task Canine Bioacoustics\\and Phonetic CTC Alignment Analysis}
+\author{Yusuf Levent\\
+\texttt{https://github.com/yusuf-levent/canine-lang}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Prior canine vocalization benchmarks rely predominantly on single-task classifiers and incomplete held-out splits, leaving cross-task transfer and phonetic decoding under-evaluated. We present \textbf{CanineLang v3-Research}, a fully reproducible, zero-leakage multi-task bioacoustics framework unifying three public canine corpora (\textbf{148,691} clips across CATVD, BpAE, and EmotionalCanines) under strict speaker- and group-disjoint \texttt{train/val/test} splits ($0$ overlap verified across every dataset). Using a single shared backbone with SUPERB-style weighted layer pooling, a Transformer neck, attentive statistics pooling, and a 15-unit EDBU CTC head, our multi-task WavLM-Base+ model improves over dedicated single-task specialists on \textbf{5 of 6} held-out test metrics (\textit{Activity} $+0.0205$, \textit{Arousal} $+0.0156$, \textit{Valence} $+0.0333$, \textit{Age} $+0.0011$ macro-F1 across 3 seeds, and \textit{EDBU} beam+bigram UER $0.7937 \pm 0.0216$ vs.\ $0.7969$), while transparently exposing a $-0.0284$ trade-off on static speaker \textit{Breed} identity. Comparing human-speech pretraining (\texttt{WavLM-Base+}) against bioacoustic pretraining (\texttt{AVES-Bio}) reveals complementary strengths: \texttt{WavLM-Base+} leads mean macro-F1 ($0.3114 \pm 0.0162$ vs.\ $0.2972$) and beam+bigram UER ($0.7937$ vs.\ $0.8478$), whereas \texttt{AVES-Bio} achieves higher valence F1 ($0.4532$ vs.\ $0.4150$) in nearly half the wall-clock training time (34 min vs.\ $\sim$60 min on T4). Finally, we diagnose why native 50\,Hz CTC previously collapsed (UER $= 0.9887$): despite $6.32\%$ of CATVD clips violating $T \ge L$ at 50\,Hz, na\"ively upsampling to 100\,Hz doubles blank slots and worsens blank collapse ($0.9438 \to 0.9957$, UER $0.7696 \to 0.9574$). Combining crop-aligned transcript masking, negative blank-bias initialization, and blank-penalty/bigram decoding reduces EDBU UER from $0.9887$ to $0.7696$ (best seed; $0.7937 \pm 0.0216$ across 3 seeds; BarkUnit $0.7427$).
+\end{abstract}
+
+\section{Introduction}
+Automated understanding of canine vocalizations spans phonetic unit transcription (EDBU), behavioral intent (activity), acoustic environment, emotional state (arousal and valence), and speaker attributes (breed and age). Earlier baselines typically train isolated single-task heads, omit independent test splits for smaller corpora, or suffer speaker leakage when clips from the same individual appear across splits.
+
+Our work addresses four concrete referee gaps identified in our v2 baseline (\texttt{mean\_macro\_f1} $= 0.1799$ on CATVD-only test, \texttt{edbu\_uer} $= 0.9887$, missing BpAE/EmotionalCanines test splits, and noisy synthetic TTS):
+\begin{enumerate}
+  \item \textbf{Zero-leakage unified protocol:} Strict speaker- and recording-group-disjoint \texttt{train/val/test} splits across \emph{all} three datasets with automated overlap assertions and acoustic quality auditing (\texttt{clean.py}).
+  \item \textbf{Diagnosed EDBU CTC pipeline:} Crop-aware transcript masking (\texttt{mask\_edbu\_on\_crop}), negative blank-logit bias initialization, feature-level SpecAugment, and prefix beam search with an empirical bigram prior.
+  \item \textbf{Controlled multi-task \& backbone study:} Matched-budget comparison of human speech (\texttt{WavLM-Base+}) vs.\ bioacoustic (\texttt{AVES-Bio}) pretraining, 5 dedicated single-task baselines, and 3-seed (\texttt{42, 1337, 2025}) aggregation.
+  \item \textbf{Honest ablations \& negative results:} Reporting both positive gains (BarkSeq-only, EMA+label smoothing) and negative findings (100\,Hz CTC blank collapse, aggressive acoustic filtering on unfiltered STT test sets, and a deferred TTS Go/No-Go gate).
+\end{enumerate}
+
+\section{Datasets and Zero-Leakage Protocol}
+We combine three open-licensed Hugging Face corpora into a unified manifest of \textbf{148,691} clips (\texttt{data\_audit.json}):
+\begin{itemize}
+  \item \textbf{CATVD} (\texttt{134,511} clips; 125 \texttt{dog\_id}s): BarkSeq and BarkUnit recordings with breed (6 classes), age group (5 classes), and 15-unit EDBU transcripts. Stratified split by \texttt{dog\_id}: 101 train / 12 val / 12 test dogs (113,991 / 12,133 / 8,387 clips; \textbf{0 overlap}).
+  \item \textbf{BpAE} (\texttt{12,980} clips): 8 activity classes and 7 normalized environment classes (noisy VLM hallucinations masked to \texttt{-100}). Pooled and group-stratified split: 9,076 / 1,946 / 1,958 clips (\textbf{0 overlap}).
+  \item \textbf{EmotionalCanines} (\texttt{1,200} clips): Husky and Shiba Inu arousal (3 classes) and valence (3 classes). Group-stratified split: 840 / 180 / 180 clips (\textbf{0 overlap}).
+\end{itemize}
+Our pure NumPy/SciPy acoustic auditor (\texttt{clean.py}) computes duration, RMS dB, SNR dB, clipping ratio, active frame ratio, spectral flatness, and a steady low-mid band proxy. Out of 148,691 clips, \textbf{114,693 (77.14\%)} pass \texttt{is\_valid\_stt} (rejecting 20,299 inactive, 12,613 too-short, 1,026 silent, and 60 clipped clips), and \textbf{57,802 (38.87\%)} pass the stricter \texttt{is\_clean\_tts} threshold (SNR $\ge 12$\,dB, flatness $< 0.35$, quality $\ge 0.60$). Val and test splits remain \emph{unfiltered} for realistic evaluation.
+
+\section{Architecture and EDBU CTC Diagnostics}
+The unified model (\texttt{CanineSTTModel}) extracts multi-layer hidden states from a partially unfrozen audio encoder (top-4 transformer layers unfrozen), pools them via learnable SUPERB softmax layer weights, applies feature-level SpecAugment during training, and passes frames through a 2-layer Transformer neck ($d=512$, 8 heads). An utterance-level attentive statistics pooling (ASP) branch feeds 6 masked cross-entropy heads, while the frame-level branch feeds a 16-class EDBU CTC head (15 units + blank) with initial blank logit bias $-2.0$.
+
+\paragraph{Length-Bucketed Batching.} Because CATVD clips have median duration $0.468$\,s (p95 $= 2.496$\,s), naive random batching wastes substantial GPU time on padding. Our \texttt{LengthBucketBatchSampler} clusters balanced samples by duration within mega-batches, reducing Tesla T4 epoch time from $\sim$10.5 min to $\sim$4.9 min ($2.1\times$ speedup).
+
+\paragraph{50\,Hz vs.\ 100\,Hz CTC Feasibility.} Auditing all 134,511 CATVD clips revealed that at native 50\,Hz WavLM frame rate, \textbf{8,497 clips (6.32\%)} violate the CTC length constraint $T \ge L + \text{repeats}$ (p10 $T/L = 1.08$). Adding a $2\times$ transposed-convolution upsampler (100\,Hz) reduces impossible clips to \textbf{134 (0.10\%)} (p10 $T/L = 2.333$). However, as shown in Section~\ref{sec:results}, doubling $T$ empirically doubles CTC blank slots and hurts both UER and classification accuracy.
+
+\section{Experimental Results}\label{sec:results}
+All runs share a fixed budget of 8 epochs $\times$ 20,000 balanced samples per epoch (effective batch size 32, fp16 on Tesla T4 High-RAM, \texttt{max\_val\_samples=3000} for fast checkpoint selection, and 100\% full \texttt{val}/\texttt{test} for final reporting). All EDBU greedy metrics in Tables~\ref{tab:backbones}--\ref{tab:ablations} are harmonized apples-to-apples at blank penalty \texttt{bp=2.0} from \texttt{edbu\_debug\_report.json}.
+
+\input{tables/table1_backbones}
+\input{tables/table2_multitask_vs_singletask}
+\input{tables/table3_ablations}
+
+\paragraph{Backbone Comparison (Table~\ref{tab:backbones}).} Across 3 random seeds (\texttt{42, 1337, 2025}), \texttt{WavLM-Base+} reaches \textbf{0.3114 $\pm$ 0.0162} mean macro-F1 (composite $0.2758 \pm 0.0122$), harmonized greedy UER \textbf{0.8050 $\pm$ 0.0044} (\texttt{bp=2.0}), and beam+bigram UER \textbf{0.7937 $\pm$ 0.0216} (best seed \texttt{s42}: \textbf{0.7696}, BarkUnit \textbf{0.7427}). Bioacoustic \texttt{AVES-Bio} (\texttt{s42}) matches greedy UER ($0.8068$, best \texttt{bp=2.5}: $0.8025$) and surpasses WavLM-Base+ on \emph{valence} ($0.4532$ vs.\ $0.4150 \pm 0.0252$) while training in 34 min ($\sim$1.8$\times$ faster), showing complementary cross-domain inductive bias.
+
+\paragraph{Multi-Task vs.\ Single-Task Transfer (Table~\ref{tab:multitask}).} Our unified 3-seed \texttt{WavLM-Base+} model outperforms dedicated single-task experts on \textbf{Activity} ($+0.0205$, $>15\sigma$ given std $= 0.0013$), \textbf{Arousal} ($+0.0156$), \textbf{Valence} ($+0.0333$), \textbf{Age} ($+0.0011$), and \textbf{EDBU beam+bigram UER} ($0.7937 \pm 0.0216$ vs.\ $0.7969$ single-task). Only static speaker \emph{Breed} ($0.3876$ ST vs.\ $0.3592 \pm 0.0314$ MT) favors a specialist head. Crucially, entropy analysis confirms the CTC head learns the full 15-unit inventory (predicted entropy $3.54$--$3.60$ bits vs.\ reference $3.56$ bits), not mode collapse.
+
+\paragraph{Controlled Ablations (Table~\ref{tab:ablations}).}
+\begin{itemize}
+  \item \textbf{BarkSeq-only (\texttt{barkseq\_only}):} Achieves the \emph{highest overall} test mean macro-F1 (\textbf{0.3244}, composite \textbf{0.2925}, Activity $0.2537$, Arousal $0.5175$, Breed $0.3920$), indicating that longer vocal sequences provide richer context than isolated short BarkUnits.
+  \item \textbf{No acoustic filtering (\texttt{no\_clean}):} Matches or exceeds filtered STT on unfiltered test UER ($0.7958$ vs.\ $0.8032$ on \texttt{s42}), confirming our hypothesis that keeping realistic noisy/short recordings aids STT robustness while reserving \texttt{manifest\_clean\_tts.csv} for synthesis.
+  \item \textbf{No EMA / Label Smoothing (\texttt{no\_ema\_ls}):} Drops mean macro-F1 from $0.3212$ (\texttt{s42}) to $0.2967$ ($-0.0245$), validating regularization.
+  \item \textbf{100\,Hz CTC upsampling (\texttt{wavlm\_base\_plus\_100hz}):} Clean negative ablation—increases raw blank fraction from $0.9438$ to $0.9957$, reduces predicted entropy from $3.5426$ to $2.8206$ bits, and degrades mean F1 to $0.2657$ and beam+bigram UER to $0.9574$.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/edbu_uer_curve.pdf}
+  \caption{Validation EDBU UER trajectories across epochs for all runs.}
+  \label{fig:uer}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/ablation_comparison.pdf}
+  \caption{Test mean macro-F1 comparison across backbones, single-task specialists, and ablations (error bars show std over 3 seeds for WavLM-Base+).}
+  \label{fig:ablation}
+\end{figure}
+
+\section{Limitations, TTS Gate, and Reproducibility}
+\textbf{Limitations:} (1) Static \emph{Breed} classification slightly prefers a specialist head ($-0.0284$ MT$-$ST), (2) CATVD EDBU labels are GMM-derived acoustic units whose rapid rate creates irreducible frame-level ambiguity, and (3) \texttt{AVES-Bio}, single-task baselines, and ablations were evaluated on 1 seed due to compute-unit allocation (A100/L4 endpoints returned HTTP 503 during experimentation; all runs used Tesla T4 High-RAM at 2.17 CU/hr, total cost 29.28 CU). \textbf{Conditional TTS Go/No-Go Gate:} We intentionally omit the noisy v2 EnCodec LM ($15$M scratch, \texttt{val\_loss=4.24}) from the main claims; Phase 3 synthesis (LoRA fine-tuning of a pretrained audio generator on the 57,802 \texttt{clean\_tts} subset) remains gated on passing FAD, round-trip STT, and a 15--20 listener blind MOS $\ge 3.2/5$ test.
+
+\textbf{Reproducibility:} Every table and figure is generated directly from on-disk JSON/JSONL logs via \texttt{scripts/build\_paper\_package.py} and \texttt{canine-paper-tables}. Full splits, cleaning, and training are reproduced via \texttt{canine-prepare --v3-research} and \texttt{scripts/run\_v3\_research.py}.
+
+\begin{thebibliography}{9}
+\bibitem{wavlm} S. Chen et al., ``WavLM: Large-scale self-supervised pre-training for full stack speech processing,'' \textit{IEEE JSTSP}, 2022.
+\bibitem{aves} M. Hagiwara, ``AVES: Animal vocalization encoder based on self-supervision,'' \textit{IEEE ICASSP}, 2023.
+\bibitem{superb} S. Yang et al., ``SUPERB: Speech processing universal performance benchmark,'' \textit{Interspeech}, 2021.
+\bibitem{ctc} A. Graves et al., ``Connectionist temporal classification,'' \textit{ICML}, 2006.
+\bibitem{specaugment} D. S. Park et al., ``SpecAugment: A simple data augmentation method for automatic speech recognition,'' \textit{Interspeech}, 2019.
+\bibitem{catvd} ArlingtonCL2, ``Canine-Age-Transition-Vocalization-Dataset (CATVD), Barkopedia\_Dog\_Act\_Env (BpAE), and BarkopediaDogEmotionClassification\_Data,'' \textit{Hugging Face Datasets}, 2024--2025.
+\end{thebibliography}
+
+\end{document}

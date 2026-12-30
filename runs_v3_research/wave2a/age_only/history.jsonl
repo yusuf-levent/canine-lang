@@ -1,0 +1,8 @@
+{"epoch": 1, "train_loss": 0.9089, "used_ema": true, "age_group_macro_f1": 0.1711, "age_group_acc": 0.2353, "mean_macro_f1": 0.1711, "composite_score": 0.1711}
+{"epoch": 2, "train_loss": 0.836, "used_ema": true, "age_group_macro_f1": 0.1822, "age_group_acc": 0.2187, "mean_macro_f1": 0.1822, "composite_score": 0.1822}
+{"epoch": 3, "train_loss": 0.7981, "used_ema": false, "age_group_macro_f1": 0.2124, "age_group_acc": 0.271, "mean_macro_f1": 0.2124, "composite_score": 0.2124}
+{"epoch": 4, "train_loss": 0.7805, "used_ema": true, "age_group_macro_f1": 0.1903, "age_group_acc": 0.2263, "mean_macro_f1": 0.1903, "composite_score": 0.1903}
+{"epoch": 5, "train_loss": 0.7514, "used_ema": true, "age_group_macro_f1": 0.1849, "age_group_acc": 0.2203, "mean_macro_f1": 0.1849, "composite_score": 0.1849}
+{"epoch": 6, "train_loss": 0.7409, "used_ema": false, "age_group_macro_f1": 0.1787, "age_group_acc": 0.217, "mean_macro_f1": 0.1787, "composite_score": 0.1787}
+{"epoch": 7, "train_loss": 0.7185, "used_ema": true, "age_group_macro_f1": 0.1798, "age_group_acc": 0.2143, "mean_macro_f1": 0.1798, "composite_score": 0.1798}
+{"epoch": 8, "train_loss": 0.7189, "used_ema": true, "age_group_macro_f1": 0.1766, "age_group_acc": 0.2117, "mean_macro_f1": 0.1766, "composite_score": 0.1766}

@@ -1,0 +1,14 @@
+{
+  "val": {
+    "breed_macro_f1": 0.2527,
+    "breed_acc": 0.2671,
+    "mean_macro_f1": 0.2527,
+    "composite_score": 0.2527
+  },
+  "test": {
+    "breed_macro_f1": 0.3876,
+    "breed_acc": 0.5584,
+    "mean_macro_f1": 0.3876,
+    "composite_score": 0.3876
+  }
+}

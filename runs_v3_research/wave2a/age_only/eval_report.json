@@ -1,0 +1,14 @@
+{
+  "val": {
+    "age_group_macro_f1": 0.2163,
+    "age_group_acc": 0.2754,
+    "mean_macro_f1": 0.2163,
+    "composite_score": 0.2163
+  },
+  "test": {
+    "age_group_macro_f1": 0.146,
+    "age_group_acc": 0.2013,
+    "mean_macro_f1": 0.146,
+    "composite_score": 0.146
+  }
+}

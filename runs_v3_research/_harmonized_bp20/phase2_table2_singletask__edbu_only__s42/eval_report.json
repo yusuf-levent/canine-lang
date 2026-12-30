@@ -1,0 +1,14 @@
+{
+  "val": {
+    "edbu_uer": 0.8782,
+    "edbu_blank_frac": 0.9114,
+    "mean_macro_f1": 0.0,
+    "composite_score": 0.1218
+  },
+  "test": {
+    "edbu_uer": 0.7956,
+    "edbu_blank_frac": 0.9354,
+    "mean_macro_f1": 0.0,
+    "composite_score": 0.2044
+  }
+}

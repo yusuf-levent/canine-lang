@@ -1,0 +1,160 @@
+{
+  "experiments": {
+    "phase2_table1_backbones__wavlm_base_plus__s42": {
+      "exp_id": "phase2_table1_backbones__wavlm_base_plus__s42",
+      "group": "phase2_table1_backbones",
+      "model_key": "wavlm_base_plus",
+      "table_label": "WavLM-Base+ (95M)",
+      "seed": 42,
+      "run_dir": "runs_v3_research/phase1_gate",
+      "status": "done",
+      "test_mean_macro_f1": 0.3212,
+      "test_edbu_uer": 0.8032,
+      "test_edbu_uer_bp20": 0.8032
+    },
+    "phase2_table1_backbones__wavlm_base_plus__s1337": {
+      "exp_id": "phase2_table1_backbones__wavlm_base_plus__s1337",
+      "group": "phase2_table1_backbones",
+      "model_key": "wavlm_base_plus",
+      "table_label": "WavLM-Base+ (95M)",
+      "seed": 1337,
+      "run_dir": "runs_v3_research/wave2b/wavlm_s1337",
+      "status": "done",
+      "test_mean_macro_f1": 0.2927,
+      "test_edbu_uer": 0.81,
+      "test_edbu_uer_bp20": 0.81
+    },
+    "phase2_table1_backbones__wavlm_base_plus__s2025": {
+      "exp_id": "phase2_table1_backbones__wavlm_base_plus__s2025",
+      "group": "phase2_table1_backbones",
+      "model_key": "wavlm_base_plus",
+      "table_label": "WavLM-Base+ (95M)",
+      "seed": 2025,
+      "run_dir": "runs_v3_research/wave2b/wavlm_s2025",
+      "status": "done",
+      "test_mean_macro_f1": 0.3203,
+      "test_edbu_uer": 0.8018,
+      "test_edbu_uer_bp20": 0.8018
+    },
+    "phase2_table1_backbones__aves_bio__s42": {
+      "exp_id": "phase2_table1_backbones__aves_bio__s42",
+      "group": "phase2_table1_backbones",
+      "model_key": "aves_bio",
+      "table_label": "AVES-Bio (Bioacoustic)",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2b/aves_bio",
+      "status": "done",
+      "test_mean_macro_f1": 0.2972,
+      "test_edbu_uer": 0.8068,
+      "test_edbu_uer_bp20": 0.8068
+    },
+    "phase2_table2_singletask__activity_only__s42": {
+      "exp_id": "phase2_table2_singletask__activity_only__s42",
+      "group": "phase2_table2_singletask",
+      "model_key": "activity_only",
+      "table_label": "Single: Activity",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2a/activity_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.2242,
+      "test_edbu_uer": null,
+      "test_edbu_uer_bp20": null
+    },
+    "phase2_table2_singletask__emotion_only__s42": {
+      "exp_id": "phase2_table2_singletask__emotion_only__s42",
+      "group": "phase2_table2_singletask",
+      "model_key": "emotion_only",
+      "table_label": "Single: Emotion",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2a/emotion_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.4271,
+      "test_edbu_uer": null,
+      "test_edbu_uer_bp20": null
+    },
+    "phase2_table2_singletask__breed_only__s42": {
+      "exp_id": "phase2_table2_singletask__breed_only__s42",
+      "group": "phase2_table2_singletask",
+      "model_key": "breed_only",
+      "table_label": "Single: Breed",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2a/breed_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.3876,
+      "test_edbu_uer": null,
+      "test_edbu_uer_bp20": null
+    },
+    "phase2_table2_singletask__age_only__s42": {
+      "exp_id": "phase2_table2_singletask__age_only__s42",
+      "group": "phase2_table2_singletask",
+      "model_key": "age_only",
+      "table_label": "Single: Age",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2a/age_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.146,
+      "test_edbu_uer": null,
+      "test_edbu_uer_bp20": null
+    },
+    "phase2_table2_singletask__edbu_only__s42": {
+      "exp_id": "phase2_table2_singletask__edbu_only__s42",
+      "group": "phase2_table2_singletask",
+      "model_key": "edbu_only",
+      "table_label": "Single: EDBU CTC",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave2a/edbu_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.0,
+      "test_edbu_uer": 0.7956,
+      "test_edbu_uer_bp20": 0.7956
+    },
+    "phase2_table3_ablations__barkseq_only__s42": {
+      "exp_id": "phase2_table3_ablations__barkseq_only__s42",
+      "group": "phase2_table3_ablations",
+      "model_key": "barkseq_only",
+      "table_label": "Ablation: BarkSeq only",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave3/barkseq_only",
+      "status": "done",
+      "test_mean_macro_f1": 0.3244,
+      "test_edbu_uer": 0.8031,
+      "test_edbu_uer_bp20": 0.8031
+    },
+    "phase2_table3_ablations__no_clean__s42": {
+      "exp_id": "phase2_table3_ablations__no_clean__s42",
+      "group": "phase2_table3_ablations",
+      "model_key": "no_clean",
+      "table_label": "Ablation: No clean.py",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave3/no_clean",
+      "status": "done",
+      "test_mean_macro_f1": 0.3119,
+      "test_edbu_uer": 0.7958,
+      "test_edbu_uer_bp20": 0.7958
+    },
+    "phase2_table3_ablations__no_ema_ls__s42": {
+      "exp_id": "phase2_table3_ablations__no_ema_ls__s42",
+      "group": "phase2_table3_ablations",
+      "model_key": "no_ema_ls",
+      "table_label": "Ablation: No EMA / LS",
+      "seed": 42,
+      "run_dir": "runs_v3_research/wave3/no_ema_ls",
+      "status": "done",
+      "test_mean_macro_f1": 0.2967,
+      "test_edbu_uer": 0.8086,
+      "test_edbu_uer_bp20": 0.8086
+    },
+    "phase1_edbu_gate__wavlm_base_plus_100hz__s42": {
+      "exp_id": "phase1_edbu_gate__wavlm_base_plus_100hz__s42",
+      "group": "phase2_table3_ablations",
+      "model_key": "wavlm_base_plus_100hz",
+      "table_label": "Ablation: 100Hz CTC",
+      "seed": 42,
+      "run_dir": "runs_v3_research/phase1_100hz",
+      "status": "done",
+      "test_mean_macro_f1": 0.2657,
+      "test_edbu_uer": 0.9385,
+      "test_edbu_uer_bp20": 0.9324
+    }
+  }
+}

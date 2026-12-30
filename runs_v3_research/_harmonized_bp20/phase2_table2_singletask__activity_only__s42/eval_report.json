@@ -1,0 +1,14 @@
+{
+  "val": {
+    "activity_macro_f1": 0.2284,
+    "activity_acc": 0.2338,
+    "mean_macro_f1": 0.2284,
+    "composite_score": 0.2284
+  },
+  "test": {
+    "activity_macro_f1": 0.2242,
+    "activity_acc": 0.2273,
+    "mean_macro_f1": 0.2242,
+    "composite_score": 0.2242
+  }
+}

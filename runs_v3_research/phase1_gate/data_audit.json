@@ -1,0 +1,200 @@
+{
+  "total_samples": 148691,
+  "by_dataset": {
+    "bpae": {
+      "total": 12980,
+      "splits": {
+        "train": 9076,
+        "test": 1958,
+        "val": 1946
+      },
+      "duration_sec": {
+        "min": 0.064,
+        "median": 0.96,
+        "p95": 5.376,
+        "max": 93.376
+      },
+      "label_counts": {
+        "activity": {
+          "playing with human": 1873,
+          "seeking attention": 1869,
+          "rest": 1867,
+          "playing with other animals": 1859,
+          "playing with toy": 1838,
+          "alerting to sounds": 1824,
+          "taking shower": 1290,
+          "begging for food": 560
+        },
+        "environment": {
+          "indoor (general)": 9940,
+          "near other animals": 947,
+          "near door": 756,
+          "near window": 641,
+          "bathroom": 294,
+          "vehicle interior": 260,
+          "outdoor / grass": 138
+        }
+      }
+    },
+    "catvd": {
+      "total": 134511,
+      "splits": {
+        "train": 113991,
+        "val": 12133,
+        "test": 8387
+      },
+      "duration_sec": {
+        "min": 0.064,
+        "median": 0.468,
+        "p95": 2.496,
+        "max": 188.672
+      },
+      "label_counts": {
+        "breed": {
+          "husky": 46408,
+          "pitbull": 20616,
+          "shiba_inu": 20353,
+          "labrador": 18988,
+          "german_shepherd": 14805,
+          "chihuahua": 13341
+        },
+        "age_group": {
+          "adult": 51228,
+          "adolescent": 32592,
+          "senior": 23326,
+          "juvenile": 14971,
+          "puppy": 12394
+        }
+      }
+    },
+    "emotional_canines": {
+      "total": 1200,
+      "splits": {
+        "train": 840,
+        "test": 180,
+        "val": 180
+      },
+      "duration_sec": {
+        "min": 0.064,
+        "median": 0.96,
+        "p95": 4.032,
+        "max": 30.016
+      },
+      "label_counts": {
+        "breed": {
+          "husky": 600,
+          "shiba_inu": 600
+        },
+        "arousal": {
+          "medium": 433,
+          "high": 389,
+          "low": 378
+        },
+        "valence": {
+          "positive": 496,
+          "neutral": 407,
+          "negative": 297
+        }
+      }
+    }
+  },
+  "by_split": {
+    "train": 123907,
+    "val": 14259,
+    "test": 10525
+  },
+  "group_overlap": {
+    "bpae": {
+      "group_col": "group_id",
+      "train_groups": 8734,
+      "val_groups": 1873,
+      "test_groups": 1873,
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    },
+    "catvd": {
+      "group_col": "group_id",
+      "train_groups": 101,
+      "val_groups": 12,
+      "test_groups": 12,
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    },
+    "emotional_canines": {
+      "group_col": "group_id",
+      "train_groups": 840,
+      "val_groups": 180,
+      "test_groups": 180,
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    }
+  },
+  "all_overlaps_zero": true,
+  "quality_summary": {
+    "total_clips": 148691,
+    "valid_stt_count": 114693,
+    "valid_stt_rate": 0.7714,
+    "clean_tts_count": 57802,
+    "clean_tts_rate": 0.3887,
+    "rejected_rate": 0.2286,
+    "reject_reasons": {
+      "inactive": 20299,
+      "too_short": 12613,
+      "silent": 1026,
+      "clipped": 60
+    },
+    "by_dataset": {
+      "bpae": {
+        "total": 12980,
+        "valid_stt": 11140,
+        "valid_stt_rate": 0.8582,
+        "clean_tts": 8762,
+        "clean_tts_rate": 0.675,
+        "rejected_rate": 0.1418,
+        "mean_quality_score": 0.8488,
+        "mean_snr_db": 23.577,
+        "reject_reasons": {
+          "inactive": 998,
+          "silent": 455,
+          "too_short": 383,
+          "clipped": 4
+        }
+      },
+      "catvd": {
+        "total": 134511,
+        "valid_stt": 102452,
+        "valid_stt_rate": 0.7617,
+        "clean_tts": 48165,
+        "clean_tts_rate": 0.3581,
+        "rejected_rate": 0.2383,
+        "mean_quality_score": 0.7537,
+        "mean_snr_db": 15.012,
+        "reject_reasons": {
+          "inactive": 19238,
+          "too_short": 12213,
+          "silent": 553,
+          "clipped": 55
+        }
+      },
+      "emotional_canines": {
+        "total": 1200,
+        "valid_stt": 1101,
+        "valid_stt_rate": 0.9175,
+        "clean_tts": 875,
+        "clean_tts_rate": 0.7292,
+        "rejected_rate": 0.0825,
+        "mean_quality_score": 0.856,
+        "mean_snr_db": 23.373,
+        "reject_reasons": {
+          "inactive": 63,
+          "silent": 18,
+          "too_short": 17,
+          "clipped": 1
+        }
+      }
+    }
+  }
+}

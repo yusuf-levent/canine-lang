@@ -1,0 +1,1381 @@
+{
+  "n_samples": 8261,
+  "beam_eval_n_samples": 1500,
+  "raw_blank_frame_fraction": 0.9438,
+  "avg_ref_len": 11.822,
+  "ref_token_histogram": {
+    "0": 12077,
+    "1": 9409,
+    "2": 11008,
+    "3": 4970,
+    "4": 4403,
+    "5": 8429,
+    "6": 5552,
+    "7": 17847,
+    "8": 4258,
+    "9": 4313,
+    "10": 6509,
+    "11": 5656,
+    "12": 962,
+    "13": 2069,
+    "14": 196
+  },
+  "ref_token_entropy_bits": 3.5574,
+  "pred_token_histogram_beam": {
+    "0": 2180,
+    "1": 1367,
+    "2": 2752,
+    "3": 848,
+    "4": 1793,
+    "5": 760,
+    "6": 531,
+    "7": 1632,
+    "8": 855,
+    "9": 594,
+    "10": 726,
+    "11": 1826,
+    "12": 172,
+    "13": 392,
+    "14": 41
+  },
+  "pred_token_entropy_bits_beam": 3.5426,
+  "greedy_blank_penalty_sweep": {
+    "bp_0.00": {
+      "blank_penalty": 0.0,
+      "uer": 0.9331,
+      "avg_pred_len": 1.353,
+      "empty_rate": 0.3966
+    },
+    "bp_0.50": {
+      "blank_penalty": 0.5,
+      "uer": 0.9028,
+      "avg_pred_len": 2.101,
+      "empty_rate": 0.2466
+    },
+    "bp_1.00": {
+      "blank_penalty": 1.0,
+      "uer": 0.8648,
+      "avg_pred_len": 3.201,
+      "empty_rate": 0.1157
+    },
+    "bp_1.50": {
+      "blank_penalty": 1.5,
+      "uer": 0.8284,
+      "avg_pred_len": 4.598,
+      "empty_rate": 0.0419
+    },
+    "bp_2.00": {
+      "blank_penalty": 2.0,
+      "uer": 0.8032,
+      "avg_pred_len": 6.088,
+      "empty_rate": 0.0107
+    }
+  },
+  "best_greedy_blank_penalty": 2.0,
+  "best_greedy_uer": 0.8032,
+  "beam_no_lm_uer": 0.8237,
+  "beam_bigram_uer": 0.7696,
+  "by_granularity": {
+    "barkseq": {
+      "n_samples": 3280,
+      "avg_ref_len": 13.707,
+      "greedy_uer": 0.8328,
+      "beam_no_lm_uer": 0.8691,
+      "beam_bigram_uer": 0.7888
+    },
+    "barkunit": {
+      "n_samples": 4981,
+      "avg_ref_len": 10.58,
+      "greedy_uer": 0.7779,
+      "beam_no_lm_uer": 0.7601,
+      "beam_bigram_uer": 0.7427
+    }
+  },
+  "examples": [
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000081",
+      "granularity": "barkseq",
+      "t_frames": 12,
+      "ref": [
+        2,
+        4,
+        0,
+        4,
+        0,
+        2,
+        4,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "pred_beam_no_lm": [
+        4,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000085",
+      "granularity": "barkseq",
+      "t_frames": 22,
+      "ref": [
+        4,
+        2,
+        0,
+        2,
+        4,
+        3,
+        4,
+        2,
+        0,
+        4,
+        2,
+        0
+      ],
+      "pred_greedy_best_bp": [
+        2,
+        0,
+        0,
+        2,
+        0,
+        2,
+        7,
+        0
+      ],
+      "pred_beam_no_lm": [
+        3,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0
+      ],
+      "pred_beam_bigram": [
+        2,
+        0,
+        2,
+        0,
+        2,
+        0
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000087",
+      "granularity": "barkseq",
+      "t_frames": 12,
+      "ref": [
+        4,
+        0,
+        2,
+        3
+      ],
+      "pred_greedy_best_bp": [
+        0,
+        1,
+        0
+      ],
+      "pred_beam_no_lm": [
+        0,
+        1,
+        0
+      ],
+      "pred_beam_bigram": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000091",
+      "granularity": "barkseq",
+      "t_frames": 9,
+      "ref": [
+        4,
+        2,
+        4,
+        0,
+        2,
+        0,
+        2,
+        3
+      ],
+      "pred_greedy_best_bp": [
+        1,
+        7
+      ],
+      "pred_beam_no_lm": [
+        2,
+        1,
+        2,
+        7
+      ],
+      "pred_beam_bigram": [
+        2,
+        1,
+        2
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000094",
+      "granularity": "barkseq",
+      "t_frames": 12,
+      "ref": [
+        3,
+        2,
+        4,
+        2,
+        1,
+        2,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        1,
+        2,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        1,
+        2,
+        4,
+        2,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        2,
+        4,
+        2,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000048",
+      "granularity": "barkseq",
+      "t_frames": 18,
+      "ref": [
+        3,
+        0,
+        4,
+        0,
+        3,
+        0
+      ],
+      "pred_greedy_best_bp": [
+        3,
+        1,
+        2,
+        0
+      ],
+      "pred_beam_no_lm": [
+        3,
+        1,
+        2,
+        1,
+        2,
+        4
+      ],
+      "pred_beam_bigram": [
+        3,
+        1,
+        2,
+        1
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000060",
+      "granularity": "barkseq",
+      "t_frames": 12,
+      "ref": [
+        3,
+        0,
+        3,
+        0,
+        3,
+        4,
+        3
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        1,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        1,
+        2,
+        1,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        1,
+        2,
+        1
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000061",
+      "granularity": "barkseq",
+      "t_frames": 18,
+      "ref": [
+        1,
+        2,
+        4,
+        2,
+        1,
+        4,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        1,
+        4,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        2,
+        4,
+        2,
+        4,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        2,
+        4,
+        2,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000069",
+      "granularity": "barkseq",
+      "t_frames": 15,
+      "ref": [
+        1,
+        2,
+        1,
+        3,
+        2,
+        4,
+        0,
+        2,
+        1,
+        4,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        4,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        0,
+        4,
+        0,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        4,
+        0,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000043",
+      "granularity": "barkseq",
+      "t_frames": 18,
+      "ref": [
+        1,
+        2,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        4,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000044",
+      "granularity": "barkseq",
+      "t_frames": 47,
+      "ref": [
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        2,
+        1,
+        4,
+        4,
+        7,
+        4,
+        2,
+        7,
+        2,
+        2,
+        4,
+        2,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        2,
+        1,
+        4,
+        2,
+        4,
+        7,
+        4,
+        2,
+        4,
+        1,
+        4,
+        2,
+        4,
+        2,
+        4,
+        2,
+        4,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        2,
+        1,
+        4,
+        2,
+        4,
+        2,
+        1,
+        2,
+        4,
+        2,
+        4,
+        2,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000104",
+      "granularity": "barkseq",
+      "t_frames": 22,
+      "ref": [
+        4,
+        3,
+        2,
+        3,
+        2,
+        0,
+        2,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        0,
+        1,
+        0
+      ],
+      "pred_beam_no_lm": [
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "pred_beam_bigram": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000112",
+      "granularity": "barkseq",
+      "t_frames": 25,
+      "ref": [
+        4,
+        2,
+        4,
+        4,
+        0,
+        1,
+        4,
+        2,
+        4,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        0,
+        4,
+        2,
+        4,
+        2,
+        4,
+        2,
+        1,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        0,
+        4,
+        2,
+        4,
+        4,
+        1,
+        4,
+        2,
+        4,
+        2,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        2,
+        4,
+        0,
+        4,
+        2,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000047",
+      "granularity": "barkseq",
+      "t_frames": 63,
+      "ref": [
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        3,
+        2,
+        1,
+        2,
+        1
+      ],
+      "pred_greedy_best_bp": [],
+      "pred_beam_no_lm": [
+        4,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        4,
+        4,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000003_barkseq_000031",
+      "granularity": "barkseq",
+      "t_frames": 22,
+      "ref": [
+        2,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        11,
+        2
+      ],
+      "pred_beam_no_lm": [
+        11,
+        2,
+        9,
+        2,
+        9,
+        2
+      ],
+      "pred_beam_bigram": [
+        11,
+        2,
+        9,
+        2,
+        11
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000400",
+      "granularity": "barkseq",
+      "t_frames": 73,
+      "ref": [
+        1,
+        7,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        2,
+        1,
+        7,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        7,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2
+      ],
+      "pred_greedy_best_bp": [
+        11,
+        1,
+        2,
+        2,
+        1,
+        7,
+        2,
+        1,
+        7,
+        7,
+        2
+      ],
+      "pred_beam_no_lm": [
+        11,
+        1,
+        2,
+        0,
+        2,
+        1,
+        2,
+        2,
+        2,
+        2,
+        4,
+        2,
+        1,
+        7,
+        2,
+        1,
+        7,
+        2,
+        7,
+        2,
+        2
+      ],
+      "pred_beam_bigram": [
+        11,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        7,
+        2
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000489",
+      "granularity": "barkseq",
+      "t_frames": 73,
+      "ref": [
+        4,
+        2,
+        1,
+        4,
+        4,
+        1,
+        2,
+        1,
+        8,
+        1,
+        2,
+        4,
+        2,
+        8,
+        2,
+        1,
+        2,
+        1,
+        8,
+        2,
+        8,
+        4,
+        8,
+        4,
+        8,
+        4,
+        8,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        2,
+        11,
+        2,
+        2,
+        11,
+        2,
+        2,
+        11,
+        2,
+        2,
+        11,
+        2,
+        11
+      ],
+      "pred_beam_no_lm": [
+        4,
+        11,
+        4,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        11
+      ],
+      "pred_beam_bigram": [
+        11,
+        4,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000496",
+      "granularity": "barkseq",
+      "t_frames": 60,
+      "ref": [
+        4,
+        1,
+        2,
+        1,
+        2,
+        4,
+        1,
+        4,
+        4,
+        8,
+        1,
+        2,
+        1,
+        4,
+        8,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        8,
+        4,
+        1,
+        8,
+        1,
+        4,
+        1,
+        8,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        4,
+        0,
+        2,
+        11,
+        2,
+        4,
+        2,
+        1,
+        2,
+        0,
+        1,
+        1,
+        2,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        0,
+        1,
+        2,
+        11,
+        2,
+        1,
+        4,
+        1,
+        2,
+        1,
+        2,
+        1,
+        0,
+        4,
+        0,
+        2,
+        1,
+        1,
+        2,
+        0,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        1,
+        2,
+        11,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        4,
+        0,
+        2,
+        1,
+        2,
+        0,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000330",
+      "granularity": "barkseq",
+      "t_frames": 47,
+      "ref": [
+        2,
+        0,
+        5,
+        7,
+        0,
+        2
+      ],
+      "pred_greedy_best_bp": [
+        11,
+        7,
+        7,
+        10
+      ],
+      "pred_beam_no_lm": [
+        11,
+        2,
+        8,
+        4,
+        4,
+        8,
+        8,
+        10,
+        7,
+        10,
+        7,
+        4
+      ],
+      "pred_beam_bigram": [
+        11,
+        2,
+        4,
+        0,
+        8,
+        7,
+        10,
+        7
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000434",
+      "granularity": "barkseq",
+      "t_frames": 47,
+      "ref": [
+        1,
+        7,
+        2,
+        1,
+        2,
+        4,
+        2,
+        4,
+        2,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        11,
+        2,
+        11,
+        1,
+        2,
+        1,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11
+      ],
+      "pred_beam_no_lm": [
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        1,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        11
+      ],
+      "pred_beam_bigram": [
+        11,
+        2,
+        11,
+        2,
+        1,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11,
+        2,
+        11
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000376",
+      "granularity": "barkseq",
+      "t_frames": 31,
+      "ref": [
+        1,
+        7,
+        2,
+        0,
+        2,
+        0,
+        2
+      ],
+      "pred_greedy_best_bp": [
+        2
+      ],
+      "pred_beam_no_lm": [
+        2,
+        11,
+        2,
+        11,
+        2,
+        2,
+        2
+      ],
+      "pred_beam_bigram": [
+        2,
+        11,
+        2,
+        11,
+        2
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000378",
+      "granularity": "barkseq",
+      "t_frames": 127,
+      "ref": [
+        1,
+        2,
+        5,
+        2,
+        0,
+        2,
+        0,
+        2,
+        4,
+        1,
+        7,
+        5,
+        2
+      ],
+      "pred_greedy_best_bp": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "pred_beam_no_lm": [
+        0,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        2,
+        1,
+        2,
+        1
+      ],
+      "pred_beam_bigram": [
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000412",
+      "granularity": "barkseq",
+      "t_frames": 89,
+      "ref": [
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        2,
+        0,
+        6,
+        1,
+        6,
+        1,
+        6,
+        1,
+        6,
+        1,
+        6,
+        1
+      ],
+      "pred_greedy_best_bp": [
+        11,
+        2,
+        13,
+        11
+      ],
+      "pred_beam_no_lm": [
+        2,
+        9,
+        2,
+        9,
+        2,
+        2,
+        13,
+        1,
+        2,
+        1,
+        2,
+        11
+      ],
+      "pred_beam_bigram": [
+        2,
+        9,
+        2,
+        2,
+        1,
+        2,
+        11
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000512",
+      "granularity": "barkseq",
+      "t_frames": 44,
+      "ref": [
+        4,
+        1,
+        4,
+        2,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        1,
+        1,
+        1,
+        1,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        1,
+        4,
+        1,
+        4,
+        1,
+        1,
+        1,
+        1,
+        4
+      ]
+    },
+    {
+      "sample_id": "catvd_dog_000006_barkseq_000458",
+      "granularity": "barkseq",
+      "t_frames": 50,
+      "ref": [
+        4,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        4
+      ],
+      "pred_greedy_best_bp": [
+        4,
+        0,
+        0,
+        4
+      ],
+      "pred_beam_no_lm": [
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        2,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4
+      ],
+      "pred_beam_bigram": [
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4
+      ]
+    }
+  ]
+}
