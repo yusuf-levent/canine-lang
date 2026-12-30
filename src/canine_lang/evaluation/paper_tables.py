@@ -84,14 +84,24 @@ def _load_runs_from_dir(runs_dir: Path) -> List[Dict[str, object]]:
     return runs
 
 
-def _write_booktabs_table(path: Path, caption: str, label: str, headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+def _write_booktabs_table(
+    path: Path,
+    caption: str,
+    label: str,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    wide: bool = False,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     col_spec = "l" + "c" * (len(headers) - 1)
+    env = "table*" if wide else "table"
+    width_cmd = "\\textwidth" if wide else "\\columnwidth"
     lines = [
-        "\\begin{table}[t]",
+        f"\\begin{{{env}}}[t]",
         "\\centering",
         f"\\caption{{{caption}}}",
         f"\\label{{{label}}}",
+        f"\\resizebox{{{width_cmd}}}{{!}}{{%",
         f"\\begin{{tabular}}{{{col_spec}}}",
         "\\toprule",
         " & ".join(headers) + " \\\\",
@@ -101,8 +111,9 @@ def _write_booktabs_table(path: Path, caption: str, label: str, headers: Sequenc
         lines.append(" & ".join(r) + " \\\\")
     lines += [
         "\\bottomrule",
-        "\\end{tabular}",
-        "\\end{table}",
+        "\\end{tabular}%",
+        "}",
+        f"\\end{{{env}}}",
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -120,7 +131,7 @@ def generate_table1_backbones(runs: Sequence[Mapping[str, object]], out_path: Pa
 
     rows: List[List[str]] = []
     if not grouped:
-        rows.append(["(no completed runs)", "--", "--", "--", "--", "--", "--"])
+        rows.append(["(no completed runs)", "--", "--", "--", "--", "--", "--", "--"])
     else:
         for model_key, mlist in sorted(grouped.items()):
             agg = aggregate_seed_metrics(mlist)
@@ -132,6 +143,7 @@ def generate_table1_backbones(runs: Sequence[Mapping[str, object]], out_path: Pa
                     _fmt_mean_std(agg, "edbu_uer"),
                     _fmt_mean_std(agg, "activity_macro_f1"),
                     _fmt_mean_std(agg, "arousal_macro_f1"),
+                    _fmt_mean_std(agg, "valence_macro_f1"),
                     _fmt_mean_std(agg, "breed_macro_f1"),
                 ]
             )
@@ -139,8 +151,9 @@ def generate_table1_backbones(runs: Sequence[Mapping[str, object]], out_path: Pa
         out_path,
         caption="Backbone comparison on held-out speaker/group-disjoint evaluation splits (mean $\\pm$ std across seeds).",
         label="tab:backbones",
-        headers=["Backbone", "Seeds", "Mean F1 $\\uparrow$", "EDBU UER $\\downarrow$", "Act F1", "Aro F1", "Breed F1"],
+        headers=["Backbone", "Seeds", "Mean F1 $\\uparrow$", "EDBU UER $\\downarrow$", "Act F1", "Aro F1", "Val F1", "Breed F1"],
         rows=rows,
+        wide=True,
     )
 
 
@@ -262,8 +275,12 @@ def generate_table4_tts(runs_dir: Path, out_path: Path) -> None:
     )
 
 
+def _short_label(exp_id: str, model_key: str, seed: object) -> str:
+    return f"{model_key}_s{seed}"
+
+
 def _plot_edbu_curves(runs: Sequence[Mapping[str, object]], fig_dir: Path) -> Optional[Path]:
-    fig, ax = plt.subplots(figsize=(6.4, 3.8))
+    fig, ax = plt.subplots(figsize=(6.8, 4.1))
     plotted = False
     for r in runs:
         hist_path = Path(r["run_dir"]) / "history.jsonl"  # type: ignore[arg-type]
@@ -278,20 +295,37 @@ def _plot_edbu_curves(runs: Sequence[Mapping[str, object]], fig_dir: Path) -> Op
                 epochs.append(int(rec["epoch"]))
                 uers.append(float(rec["edbu_uer"]))
         if epochs:
-            ax.plot(epochs, uers, marker="o", linewidth=1.6, label=str(r["exp_id"]))
+            lbl = _short_label(str(r["exp_id"]), str(r["model_key"]), r.get("seed", ""))
+            is_100 = "100hz" in str(r["model_key"])
+            ax.plot(
+                epochs,
+                uers,
+                marker="o",
+                markersize=4,
+                linewidth=1.8 if is_100 else 1.4,
+                linestyle="--" if is_100 else "-",
+                label=lbl,
+            )
             plotted = True
     if not plotted:
         plt.close(fig)
         return None
     ax.set_xlabel("Epoch")
-    ax.set_ylabel("EDBU Unit Error Rate (lower is better)")
-    ax.set_title("EDBU CTC Validation UER Curves")
+    ax.set_ylabel("Validation EDBU UER (lower is better)")
+    ax.set_title("EDBU CTC Validation UER Curves Across Runs")
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=7, loc="best")
+    ax.legend(
+        fontsize=6.5,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=3,
+        frameon=True,
+    )
+    fig.subplots_adjust(bottom=0.28)
     fig.tight_layout()
     out_pdf = fig_dir / "edbu_uer_curve.pdf"
-    fig.savefig(out_pdf, dpi=300)
-    fig.savefig(fig_dir / "edbu_uer_curve.png", dpi=200)
+    fig.savefig(out_pdf, dpi=300, bbox_inches="tight")
+    fig.savefig(fig_dir / "edbu_uer_curve.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
     return out_pdf
 
@@ -299,27 +333,36 @@ def _plot_edbu_curves(runs: Sequence[Mapping[str, object]], fig_dir: Path) -> Op
 def _plot_ablation_bar(runs: Sequence[Mapping[str, object]], fig_dir: Path) -> Optional[Path]:
     grouped: Dict[str, List[float]] = defaultdict(list)
     for r in runs:
+        # Exclude single-task heads (which average over 1-2 heads) from the 6-head F1 comparison chart
+        if r.get("group") == "phase2_table2_singletask":
+            continue
         val = r["metrics"].get("mean_macro_f1")  # type: ignore[union-attr]
         if isinstance(val, (int, float)):
             grouped[str(r["model_key"])].append(float(val))
     if not grouped:
         return None
-    labels = sorted(grouped.keys())
+    # Sort descending by mean F1 for clear visual ranking
+    labels = sorted(grouped.keys(), key=lambda k: float(np.mean(grouped[k])), reverse=True)
     means = [float(np.mean(grouped[k])) for k in labels]
     stds = [float(np.std(grouped[k], ddof=1)) if len(grouped[k]) >= 2 else 0.0 for k in labels]
+    colors = ["#2563eb" if "wavlm_base_plus" == k else ("#dc2626" if "100hz" in k else "#475569") for k in labels]
 
-    fig, ax = plt.subplots(figsize=(max(5.5, 0.9 * len(labels)), 3.8))
+    fig, ax = plt.subplots(figsize=(max(5.8, 0.95 * len(labels)), 3.7))
     x = np.arange(len(labels))
-    ax.bar(x, means, yerr=stds, capsize=4, color="#3b6ea5", alpha=0.9)
+    bars = ax.bar(x, means, yerr=stds, capsize=4, color=colors, alpha=0.92)
+    for i, (m, s) in enumerate(zip(means, stds)):
+        txt = f"{m:.3f}" if s == 0 else f"{m:.3f}\n±{s:.3f}"
+        ax.text(i, m + s + 0.008, txt, ha="center", va="bottom", fontsize=7)
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=25, ha="right", fontsize=8)
-    ax.set_ylabel("Mean Macro-F1")
-    ax.set_title("Model / Ablation Comparison")
+    ax.set_xticklabels(labels, rotation=20, ha="right", fontsize=8)
+    ax.set_ylabel("Held-Out Test Mean Macro-F1 (6 heads)")
+    ax.set_ylim(0, max(m + s for m, s in zip(means, stds)) + 0.055)
+    ax.set_title("Multi-Task Backbones & Controlled Ablations (Mean Macro-F1)")
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     out_pdf = fig_dir / "ablation_comparison.pdf"
-    fig.savefig(out_pdf, dpi=300)
-    fig.savefig(fig_dir / "ablation_comparison.png", dpi=200)
+    fig.savefig(out_pdf, dpi=300, bbox_inches="tight")
+    fig.savefig(fig_dir / "ablation_comparison.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
     return out_pdf
 
@@ -334,6 +377,7 @@ def _plot_confusion_matrices(runs: Sequence[Mapping[str, object]], fig_dir: Path
         return created
     best_run = max(candidates, key=lambda r: float(r["metrics"].get("composite_score", 0.0)))  # type: ignore[union-attr]
     pred_path = Path(best_run["run_dir"]) / "test_predictions.jsonl"  # type: ignore[arg-type]
+    short_name = _short_label(str(best_run["exp_id"]), str(best_run["model_key"]), best_run.get("seed", ""))
 
     trues: Dict[str, List[int]] = defaultdict(list)
     preds: Dict[str, List[int]] = defaultdict(list)
@@ -353,20 +397,33 @@ def _plot_confusion_matrices(runs: Sequence[Mapping[str, object]], fig_dir: Path
             continue
         labels = HEAD_LABELS[head]
         cm = confusion_matrix(trues[head], preds[head], labels=list(range(len(labels))))
-        fig, ax = plt.subplots(figsize=(5.0, 4.2))
+        fig, ax = plt.subplots(figsize=(5.2, 4.3))
         im = ax.imshow(cm, cmap="Blues")
+        thresh = cm.max() / 2.0 if cm.max() > 0 else 0.0
+        for r_idx in range(cm.shape[0]):
+            for c_idx in range(cm.shape[1]):
+                val = int(cm[r_idx, c_idx])
+                ax.text(
+                    c_idx,
+                    r_idx,
+                    str(val),
+                    ha="center",
+                    va="center",
+                    fontsize=7 if len(labels) <= 6 else 5.5,
+                    color="white" if val > thresh else "black",
+                )
         ax.set_xticks(range(len(labels)))
         ax.set_yticks(range(len(labels)))
-        ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=7)
-        ax.set_yticklabels(labels, fontsize=7)
+        ax.set_xticklabels(labels, rotation=40, ha="right", fontsize=7.5)
+        ax.set_yticklabels(labels, fontsize=7.5)
         ax.set_xlabel("Predicted")
         ax.set_ylabel("True")
-        ax.set_title(f"Confusion Matrix: {head} ({best_run['exp_id']})")
+        ax.set_title(f"Confusion Matrix: {head.replace('_', ' ').title()} ({short_name})", fontsize=9.5)
         fig.colorbar(im, ax=ax, fraction=0.046)
         fig.tight_layout()
         out_pdf = fig_dir / f"confusion_matrix_{head}.pdf"
-        fig.savefig(out_pdf, dpi=300)
-        fig.savefig(fig_dir / f"confusion_matrix_{head}.png", dpi=180)
+        fig.savefig(out_pdf, dpi=300, bbox_inches="tight")
+        fig.savefig(fig_dir / f"confusion_matrix_{head}.png", dpi=180, bbox_inches="tight")
         plt.close(fig)
         created.append(out_pdf)
     return created

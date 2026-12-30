@@ -4,6 +4,7 @@ Batches:
   p1: breed_only, age_only, edbu_only (completes Table 2 Single-Task vs Multi-Task)
   p2: aves_bio (s42), wavlm_base_plus (s1337), wavlm_base_plus (s2025) (Table 1 + 3-seed stats)
   p3: no_clean, barkseq_only, no_ema_ls (Table 3 controlled ablations)
+  p4: aves_bio (s1337, s2025) (completes 3-seed Table 1 comparison)
 """
 from __future__ import annotations
 
@@ -73,6 +74,12 @@ def main() -> None:
             "phase2_table3_ablations__no_ema_ls__s42",
         ]
         phases = "phase0_data,phase2_table3_ablations"
+    elif batch == "p4":
+        exp_ids = [
+            "phase2_table1_backbones__aves_bio__s1337",
+            "phase2_table1_backbones__aves_bio__s2025",
+        ]
+        phases = "phase0_data,phase2_table1_backbones"
     else:
         raise ValueError(f"Unknown BATCH={batch}")
 

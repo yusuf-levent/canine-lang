@@ -1,0 +1,27 @@
+{
+  "n_samples": 8261,
+  "raw_blank_frame_fraction": 0.9619,
+  "ref_token_entropy_bits": 3.5574,
+  "pred_token_entropy_bits_beam": 3.459,
+  "best_greedy_blank_penalty": 2.5,
+  "best_greedy_uer": 0.8279,
+  "beam_no_lm_uer": 1.0124,
+  "beam_bigram_uer": 0.8803,
+  "by_granularity": {
+    "barkseq": {
+      "n_samples": 3280,
+      "avg_ref_len": 13.707,
+      "greedy_uer": 0.8587,
+      "beam_no_lm_uer": 1.1162,
+      "beam_bigram_uer": 0.9381
+    },
+    "barkunit": {
+      "n_samples": 4981,
+      "avg_ref_len": 10.58,
+      "greedy_uer": 0.8015,
+      "beam_no_lm_uer": 0.8673,
+      "beam_bigram_uer": 0.7994
+    }
+  },
+  "source_note": "Recovered verbatim from Colab exec stdout (steps/515/output.txt); test_predictions.jsonl not downloaded."
+}

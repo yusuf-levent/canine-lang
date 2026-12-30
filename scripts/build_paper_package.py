@@ -5,13 +5,15 @@ import json
 from pathlib import Path
 
 from canine_lang.evaluation.paper_tables import generate_all_paper_artifacts
-from canine_lang.evaluation.stats import aggregate_seed_metrics
+from canine_lang.evaluation.stats import aggregate_seed_metrics, paired_seed_ttest
 
 ENTRIES = {
     "phase2_table1_backbones__wavlm_base_plus__s42": ("phase2_table1_backbones", "wavlm_base_plus", "WavLM-Base+ (95M)", 42, "runs_v3_research/phase1_gate"),
     "phase2_table1_backbones__wavlm_base_plus__s1337": ("phase2_table1_backbones", "wavlm_base_plus", "WavLM-Base+ (95M)", 1337, "runs_v3_research/wave2b/wavlm_s1337"),
     "phase2_table1_backbones__wavlm_base_plus__s2025": ("phase2_table1_backbones", "wavlm_base_plus", "WavLM-Base+ (95M)", 2025, "runs_v3_research/wave2b/wavlm_s2025"),
     "phase2_table1_backbones__aves_bio__s42": ("phase2_table1_backbones", "aves_bio", "AVES-Bio (Bioacoustic)", 42, "runs_v3_research/wave2b/aves_bio"),
+    "phase2_table1_backbones__aves_bio__s1337": ("phase2_table1_backbones", "aves_bio", "AVES-Bio (Bioacoustic)", 1337, "runs_v3_research/wave2b/aves_s1337"),
+    "phase2_table1_backbones__aves_bio__s2025": ("phase2_table1_backbones", "aves_bio", "AVES-Bio (Bioacoustic)", 2025, "runs_v3_research/wave2b/aves_s2025"),
     "phase2_table2_singletask__activity_only__s42": ("phase2_table2_singletask", "activity_only", "Single: Activity", 42, "runs_v3_research/wave2a/activity_only"),
     "phase2_table2_singletask__emotion_only__s42": ("phase2_table2_singletask", "emotion_only", "Single: Emotion", 42, "runs_v3_research/wave2a/emotion_only"),
     "phase2_table2_singletask__breed_only__s42": ("phase2_table2_singletask", "breed_only", "Single: Breed", 42, "runs_v3_research/wave2a/breed_only"),
@@ -27,7 +29,8 @@ ENTRIES = {
 def main() -> None:
     root = Path("runs_v3_research")
     state = {"experiments": {}}
-    wavlm_3seed_tests = []
+    wavlm_by_seed = {}
+    aves_by_seed = {}
 
     for eid, (grp, mkey, lbl, seed, rdir) in ENTRIES.items():
         ev_path = Path(rdir) / "eval_report.json"
@@ -44,10 +47,12 @@ def main() -> None:
             if matched_bp20 is not None and mkey != "wavlm_base_plus_100hz":
                 tm["edbu_uer_raw_eval"] = tm.get("edbu_uer")
                 tm["edbu_uer"] = float(matched_bp20)
-                if "beam_bigram_uer" in d and d["beam_bigram_uer"] is not None:
-                    tm["edbu_beam_bigram_uer"] = float(d["beam_bigram_uer"])
+            if mkey != "wavlm_base_plus_100hz" and d.get("beam_bigram_uer") is not None:
+                tm["edbu_beam_bigram_uer"] = float(d["beam_bigram_uer"])
         if mkey == "wavlm_base_plus":
-            wavlm_3seed_tests.append(tm)
+            wavlm_by_seed[seed] = tm
+        elif mkey == "aves_bio":
+            aves_by_seed[seed] = tm
         state["experiments"][eid] = {
             "exp_id": eid,
             "group": grp,
@@ -88,11 +93,54 @@ def main() -> None:
     (root / "experiment_state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
     print(f"Wrote unified experiment_state.json with {len(state['experiments'])} verified runs.")
 
+    metric_keys = (
+        "mean_macro_f1",
+        "activity_macro_f1",
+        "environment_macro_f1",
+        "arousal_macro_f1",
+        "valence_macro_f1",
+        "breed_macro_f1",
+        "age_group_macro_f1",
+        "edbu_uer",
+        "edbu_beam_bigram_uer",
+        "composite_score",
+    )
+    matched_seeds = [s for s in (42, 1337, 2025) if s in wavlm_by_seed and s in aves_by_seed]
+    wavlm_agg = aggregate_seed_metrics([wavlm_by_seed[s] for s in sorted(wavlm_by_seed)])
+    aves_agg = aggregate_seed_metrics([aves_by_seed[s] for s in sorted(aves_by_seed)])
+
     print("\n=== WAVLM-BASE+ 3-SEED TEST STATS (mean +/- std, harmonized bp=2.0) ===")
-    agg = aggregate_seed_metrics(wavlm_3seed_tests)
-    for k in ("mean_macro_f1", "activity_macro_f1", "environment_macro_f1", "arousal_macro_f1", "valence_macro_f1", "breed_macro_f1", "age_group_macro_f1", "edbu_uer", "edbu_beam_bigram_uer", "composite_score"):
-        if k in agg:
-            print(f"  {k}: {agg[k]['mean']:.4f} +/- {agg[k]['std']:.4f} (n={int(agg[k]['n'])})")
+    for k in metric_keys:
+        if k in wavlm_agg:
+            print(f"  {k}: {wavlm_agg[k]['mean']:.4f} +/- {wavlm_agg[k]['std']:.4f} (n={int(wavlm_agg[k]['n'])})")
+
+    print("\n=== AVES-BIO 3-SEED TEST STATS (mean +/- std, harmonized bp=2.0) ===")
+    for k in metric_keys:
+        if k in aves_agg:
+            print(f"  {k}: {aves_agg[k]['mean']:.4f} +/- {aves_agg[k]['std']:.4f} (n={int(aves_agg[k]['n'])})")
+
+    paired_tests = {}
+    print(f"\n=== PAIRED SEED T-TEST (WavLM-Base+ - AVES-Bio, seeds={matched_seeds}) ===")
+    for k in metric_keys:
+        vals_aves = [aves_by_seed[s].get(k) for s in matched_seeds]
+        vals_wavlm = [wavlm_by_seed[s].get(k) for s in matched_seeds]
+        if all(isinstance(v, (int, float)) for v in vals_aves) and all(isinstance(v, (int, float)) for v in vals_wavlm):
+            tt = paired_seed_ttest([float(v) for v in vals_aves], [float(v) for v in vals_wavlm])
+            paired_tests[k] = tt
+            print(
+                f"  {k}: diff(WavLM-AVES)={tt['diff_mean']:+.5f} | "
+                f"t={tt['t_stat']:+.4f} | p={tt['p_value']:.5f}"
+            )
+
+    sig_payload = {
+        "matched_seeds": matched_seeds,
+        "wavlm_base_plus": wavlm_agg,
+        "aves_bio": aves_agg,
+        "paired_ttest_wavlm_minus_aves": paired_tests,
+    }
+    sig_path = root / "backbone_significance.json"
+    sig_path.write_text(json.dumps(sig_payload, indent=2), encoding="utf-8")
+    print(f"Wrote {sig_path}")
 
     print("\n=== EDBU APPLES-TO-APPLES (from edbu_debug_report.json) ===")
     for eid, (_, mkey, _, seed, rdir) in ENTRIES.items():

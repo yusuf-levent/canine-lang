@@ -2,6 +2,7 @@
 \centering
 \caption{Single-task vs. unified multi-task transfer on held-out test splits (WavLM-Base+, 50 Hz CTC).}
 \label{tab:multitask}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 Task (Metric) & Single-Task & Multi-Task (Ours) & $\Delta$ (MT$-$ST) \\
@@ -14,5 +15,6 @@ Breed (F1 $\uparrow$) & 0.3876 & 0.3592 $\pm$ 0.0314 & -0.0284 \\
 Age (F1 $\uparrow$) & 0.1460 & 0.1471 $\pm$ 0.0118 & +0.0011 \\
 EDBU (UER $\downarrow$) & 0.7956 & 0.8050 $\pm$ 0.0044 & +0.0094 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}

@@ -86,7 +86,7 @@
 <body>
   <div class="wrap">
     <header>
-      <span class="badge">Branch: v3-research &bull; Zero-Leakage Verified &bull; 13 Runs Complete</span>
+      <span class="badge">Branch: v3-research &bull; Zero-Leakage Verified &bull; 15 Runs Complete &bull; 3-Seed Fair Comparison</span>
       <h1>CanineLang v3-Research</h1>
       <p class="sub">Unified Multi-Task Canine Bioacoustics (EDBU CTC + Behavioral/Affective Context) &mdash; Real Held-Out Test Results</p>
     </header>
@@ -124,7 +124,7 @@
       </div>
     </div>
 
-    <h2>Table 1 &mdash; Backbone Comparison (Held-Out Test, Harmonized bp=2.0)</h2>
+    <h2>Table 1 &mdash; Backbone Comparison (3 Matched Seeds, Held-Out Test, Harmonized bp=2.0)</h2>
     <div class="panel">
       <table>
         <thead>
@@ -132,9 +132,11 @@
         </thead>
         <tbody>
           <tr><td class="best">WavLM-Base+ (Speech, 95M)</td><td>3</td><td class="best">0.3114 &plusmn; 0.0162</td><td class="best">0.8050 &plusmn; 0.0044</td><td class="best">0.7937 &plusmn; 0.0216</td><td>0.4150 &plusmn; 0.0252</td><td class="best">0.2447 &plusmn; 0.0013</td></tr>
-          <tr><td>AVES-Bio (Bioacoustic)</td><td>1</td><td>0.2972</td><td>0.8068</td><td>0.8478</td><td class="best">0.4532</td><td>0.2081</td></tr>
+          <tr><td>AVES-Bio (Bioacoustic)</td><td>3</td><td>0.2899 &plusmn; 0.0118</td><td>0.8206 &plusmn; 0.0126</td><td>0.8714 &plusmn; 0.0206</td><td>0.4312 &plusmn; 0.0272</td><td>0.1933 &plusmn; 0.0154</td></tr>
+          <tr><td colspan="2">Paired t-test (WavLM &minus; AVES)</td><td class="pos">+0.0215 (p=0.014)</td><td>-0.0156 (p=0.122)</td><td class="pos">-0.0777 (p=0.004)</td><td>-0.0162 (p=0.250)</td><td class="pos">+0.0514 (p=0.024)</td></tr>
         </tbody>
       </table>
+      <p style="font-size:0.8rem;color:var(--muted);margin:10px 0 0;">Matched seeds: 42, 1337, 2025. WavLM-Base+ also significantly outperforms AVES-Bio on Environment F1 (+0.0503, p=0.029).</p>
     </div>
 
     <h2>Table 2 &mdash; Single-Task vs. Unified Multi-Task Transfer (WavLM-Base+, 50 Hz)</h2>

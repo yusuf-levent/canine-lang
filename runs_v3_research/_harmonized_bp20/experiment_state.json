@@ -48,6 +48,30 @@
       "test_edbu_uer": 0.8068,
       "test_edbu_uer_bp20": 0.8068
     },
+    "phase2_table1_backbones__aves_bio__s1337": {
+      "exp_id": "phase2_table1_backbones__aves_bio__s1337",
+      "group": "phase2_table1_backbones",
+      "model_key": "aves_bio",
+      "table_label": "AVES-Bio (Bioacoustic)",
+      "seed": 1337,
+      "run_dir": "runs_v3_research\\_harmonized_bp20\\phase2_table1_backbones__aves_bio__s1337",
+      "status": "done",
+      "test_mean_macro_f1": 0.2763,
+      "test_edbu_uer": 0.8314,
+      "test_edbu_uer_bp20": null
+    },
+    "phase2_table1_backbones__aves_bio__s2025": {
+      "exp_id": "phase2_table1_backbones__aves_bio__s2025",
+      "group": "phase2_table1_backbones",
+      "model_key": "aves_bio",
+      "table_label": "AVES-Bio (Bioacoustic)",
+      "seed": 2025,
+      "run_dir": "runs_v3_research\\_harmonized_bp20\\phase2_table1_backbones__aves_bio__s2025",
+      "status": "done",
+      "test_mean_macro_f1": 0.2962,
+      "test_edbu_uer": 0.8237,
+      "test_edbu_uer_bp20": null
+    },
     "phase2_table2_singletask__activity_only__s42": {
       "exp_id": "phase2_table2_singletask__activity_only__s42",
       "group": "phase2_table2_singletask",

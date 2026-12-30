@@ -1,0 +1,315 @@
+{
+  "matched_seeds": [
+    42,
+    1337,
+    2025
+  ],
+  "wavlm_base_plus": {
+    "activity_acc": {
+      "mean": 0.2492,
+      "std": 0.0047,
+      "n": 3.0,
+      "min": 0.2441,
+      "max": 0.2533
+    },
+    "activity_macro_f1": {
+      "mean": 0.2447,
+      "std": 0.0013,
+      "n": 3.0,
+      "min": 0.2433,
+      "max": 0.2459
+    },
+    "age_group_acc": {
+      "mean": 0.1933,
+      "std": 0.0137,
+      "n": 3.0,
+      "min": 0.1811,
+      "max": 0.2082
+    },
+    "age_group_macro_f1": {
+      "mean": 0.1471,
+      "std": 0.0118,
+      "n": 3.0,
+      "min": 0.1392,
+      "max": 0.1606
+    },
+    "arousal_acc": {
+      "mean": 0.4907,
+      "std": 0.0263,
+      "n": 3.0,
+      "min": 0.4611,
+      "max": 0.5111
+    },
+    "arousal_macro_f1": {
+      "mean": 0.4881,
+      "std": 0.0263,
+      "n": 3.0,
+      "min": 0.4586,
+      "max": 0.5091
+    },
+    "breed_acc": {
+      "mean": 0.5015,
+      "std": 0.0554,
+      "n": 3.0,
+      "min": 0.4378,
+      "max": 0.5383
+    },
+    "breed_macro_f1": {
+      "mean": 0.3592,
+      "std": 0.0314,
+      "n": 3.0,
+      "min": 0.3234,
+      "max": 0.3822
+    },
+    "composite_score": {
+      "mean": 0.2758,
+      "std": 0.0122,
+      "n": 3.0,
+      "min": 0.267,
+      "max": 0.2897
+    },
+    "edbu_beam_bigram_uer": {
+      "mean": 0.7937,
+      "std": 0.0216,
+      "n": 3.0,
+      "min": 0.7696,
+      "max": 0.8113
+    },
+    "edbu_blank_frac": {
+      "mean": 0.9489,
+      "std": 0.0074,
+      "n": 3.0,
+      "min": 0.9438,
+      "max": 0.9574
+    },
+    "edbu_uer": {
+      "mean": 0.805,
+      "std": 0.0044,
+      "n": 3.0,
+      "min": 0.8018,
+      "max": 0.81
+    },
+    "edbu_uer_raw_eval": {
+      "mean": 0.8309,
+      "std": 0.0435,
+      "n": 3.0,
+      "min": 0.8018,
+      "max": 0.8809
+    },
+    "environment_acc": {
+      "mean": 0.7254,
+      "std": 0.0107,
+      "n": 3.0,
+      "min": 0.7144,
+      "max": 0.7358
+    },
+    "environment_macro_f1": {
+      "mean": 0.2142,
+      "std": 0.0172,
+      "n": 3.0,
+      "min": 0.2031,
+      "max": 0.234
+    },
+    "mean_macro_f1": {
+      "mean": 0.3114,
+      "std": 0.0162,
+      "n": 3.0,
+      "min": 0.2927,
+      "max": 0.3212
+    },
+    "valence_acc": {
+      "mean": 0.4315,
+      "std": 0.0306,
+      "n": 3.0,
+      "min": 0.4111,
+      "max": 0.4667
+    },
+    "valence_macro_f1": {
+      "mean": 0.415,
+      "std": 0.0252,
+      "n": 3.0,
+      "min": 0.3884,
+      "max": 0.4386
+    }
+  },
+  "aves_bio": {
+    "activity_acc": {
+      "mean": 0.2099,
+      "std": 0.0219,
+      "n": 3.0,
+      "min": 0.1859,
+      "max": 0.2288
+    },
+    "activity_macro_f1": {
+      "mean": 0.1933,
+      "std": 0.0154,
+      "n": 3.0,
+      "min": 0.1774,
+      "max": 0.2081
+    },
+    "age_group_acc": {
+      "mean": 0.1733,
+      "std": 0.0208,
+      "n": 3.0,
+      "min": 0.152,
+      "max": 0.1936
+    },
+    "age_group_macro_f1": {
+      "mean": 0.1365,
+      "std": 0.0109,
+      "n": 3.0,
+      "min": 0.125,
+      "max": 0.1467
+    },
+    "arousal_acc": {
+      "mean": 0.4796,
+      "std": 0.017,
+      "n": 3.0,
+      "min": 0.4611,
+      "max": 0.4944
+    },
+    "arousal_macro_f1": {
+      "mean": 0.4719,
+      "std": 0.0214,
+      "n": 3.0,
+      "min": 0.4536,
+      "max": 0.4955
+    },
+    "breed_acc": {
+      "mean": 0.4693,
+      "std": 0.054,
+      "n": 3.0,
+      "min": 0.4104,
+      "max": 0.5163
+    },
+    "breed_macro_f1": {
+      "mean": 0.3428,
+      "std": 0.034,
+      "n": 3.0,
+      "min": 0.3035,
+      "max": 0.3633
+    },
+    "composite_score": {
+      "mean": 0.2623,
+      "std": 0.0114,
+      "n": 3.0,
+      "min": 0.2494,
+      "max": 0.2712
+    },
+    "edbu_beam_bigram_uer": {
+      "mean": 0.8714,
+      "std": 0.0206,
+      "n": 3.0,
+      "min": 0.8478,
+      "max": 0.8861
+    },
+    "edbu_blank_frac": {
+      "mean": 0.9602,
+      "std": 0.0217,
+      "n": 3.0,
+      "min": 0.9377,
+      "max": 0.9811
+    },
+    "edbu_uer": {
+      "mean": 0.8206,
+      "std": 0.0126,
+      "n": 3.0,
+      "min": 0.8068,
+      "max": 0.8314
+    },
+    "edbu_uer_raw_eval": {
+      "mean": 0.8068,
+      "std": 0.0,
+      "n": 1.0,
+      "min": 0.8068,
+      "max": 0.8068
+    },
+    "environment_acc": {
+      "mean": 0.7207,
+      "std": 0.0218,
+      "n": 3.0,
+      "min": 0.699,
+      "max": 0.7425
+    },
+    "environment_macro_f1": {
+      "mean": 0.1638,
+      "std": 0.0072,
+      "n": 3.0,
+      "min": 0.1556,
+      "max": 0.1685
+    },
+    "mean_macro_f1": {
+      "mean": 0.2899,
+      "std": 0.0118,
+      "n": 3.0,
+      "min": 0.2763,
+      "max": 0.2972
+    },
+    "valence_acc": {
+      "mean": 0.4759,
+      "std": 0.0064,
+      "n": 3.0,
+      "min": 0.4722,
+      "max": 0.4833
+    },
+    "valence_macro_f1": {
+      "mean": 0.4312,
+      "std": 0.0272,
+      "n": 3.0,
+      "min": 0.4008,
+      "max": 0.4532
+    }
+  },
+  "paired_ttest_wavlm_minus_aves": {
+    "mean_macro_f1": {
+      "diff_mean": 0.0215,
+      "t_stat": 8.4308,
+      "p_value": 0.01378
+    },
+    "activity_macro_f1": {
+      "diff_mean": 0.0514,
+      "t_stat": 6.3267,
+      "p_value": 0.02408
+    },
+    "environment_macro_f1": {
+      "diff_mean": 0.05033,
+      "t_stat": 5.7922,
+      "p_value": 0.02854
+    },
+    "arousal_macro_f1": {
+      "diff_mean": 0.01617,
+      "t_stat": 0.6093,
+      "p_value": 0.60433
+    },
+    "valence_macro_f1": {
+      "diff_mean": -0.01617,
+      "t_stat": -1.604,
+      "p_value": 0.24991
+    },
+    "breed_macro_f1": {
+      "diff_mean": 0.01647,
+      "t_stat": 4.2879,
+      "p_value": 0.05032
+    },
+    "age_group_macro_f1": {
+      "diff_mean": 0.0106,
+      "t_stat": 1.2714,
+      "p_value": 0.33144
+    },
+    "edbu_uer": {
+      "diff_mean": -0.01563,
+      "t_stat": -2.5976,
+      "p_value": 0.12173
+    },
+    "edbu_beam_bigram_uer": {
+      "diff_mean": -0.07773,
+      "t_stat": -15.8219,
+      "p_value": 0.00397
+    },
+    "composite_score": {
+      "diff_mean": 0.01353,
+      "t_stat": 1.8743,
+      "p_value": 0.20174
+    }
+  }
+}
